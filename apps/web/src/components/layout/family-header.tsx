@@ -3,7 +3,6 @@
 import {
   Bell,
   CalendarHeart,
-  ChevronDown,
   ChevronRight,
   GitBranch,
   HandHeart,
@@ -72,6 +71,44 @@ function PendingGlow({ className }: { className: string }) {
   );
 }
 
+/** Sidebar rows: compact enough that every entry fits a laptop screen without scrolling. */
+const ROW =
+  'relative flex h-9 w-full min-w-0 items-center gap-2.5 rounded-lg px-2.5 text-left text-sm font-medium transition duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold-200/70 [&_svg]:size-[18px] [&_svg]:shrink-0';
+const ROW_ACTIVE =
+  'bg-paper font-semibold text-brand-800 shadow-sm ring-1 ring-inset ring-gold-400/40 before:absolute before:inset-y-1.5 before:left-0 before:w-1 before:rounded-r-full before:bg-brand-700 [&_svg]:text-brand-700';
+const ROW_IDLE = 'text-gold-50/90 hover:bg-white/10 hover:text-white [&_svg]:text-gold-200/75';
+
+/** The sidebar's groups of family pages; a key no group names falls into the first. */
+const NAV_GROUPS: readonly { label: string; keys: readonly FamilyNavKey[] }[] = [
+  {
+    label: 'Dòng họ',
+    keys: ['home', 'tree', 'feed', 'library', 'anniversaries', 'announcements'],
+  },
+  { label: 'Quỹ & công đức', keys: ['fund', 'merit'] },
+];
+
+function groupNav(nav: readonly FamilyNavItem[]): { label: string; items: FamilyNavItem[] }[] {
+  const named = new Set(NAV_GROUPS.flatMap((group) => group.keys));
+  return NAV_GROUPS.map((group, index) => ({
+    label: group.label,
+    items: nav.filter(
+      (item) => group.keys.includes(item.key) || (index === 0 && !named.has(item.key)),
+    ),
+  })).filter((group) => group.items.length > 0);
+}
+
+/** A labelled group of sidebar rows. */
+function SideGroup({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="grid min-w-0 gap-0.5">
+      <p className="px-2.5 pb-1 text-[11px] font-semibold uppercase tracking-[0.14em] text-gold-200/65">
+        {label}
+      </p>
+      <ul className="grid min-w-0 grid-cols-1 gap-0.5">{children}</ul>
+    </div>
+  );
+}
+
 function SideNavEntry({
   item,
   slug,
@@ -82,19 +119,17 @@ function SideNavEntry({
   pathname: string;
 }) {
   const Icon = NAV_ICONS[item.key];
-  const base =
-    'relative flex h-11 items-center gap-3 rounded-xl px-3 text-[15px] font-medium transition duration-200 [&_svg]:size-5 [&_svg]:shrink-0';
 
   if (item.path === null) {
     return (
       <span
-        className={cn(base, 'cursor-not-allowed text-white/45')}
+        className={cn(ROW, 'cursor-not-allowed text-white/40 [&_svg]:text-white/30')}
         aria-disabled="true"
         title="Tính năng đang được xây dựng"
       >
         <Icon aria-hidden="true" />
         <span className="min-w-0 flex-1 truncate">{item.label}</span>
-        <span className="rounded-full bg-white/10 px-1.5 py-0.5 text-[10px] font-medium text-white/70">
+        <span className="rounded-full bg-white/10 px-1.5 py-0.5 text-[10px] font-medium text-white/60">
           Sắp có
         </span>
       </span>
@@ -107,16 +142,48 @@ function SideNavEntry({
     <Link
       href={href}
       aria-current={active ? 'page' : undefined}
-      className={cn(
-        base,
-        active
-          ? 'bg-paper font-semibold text-brand-800 shadow-sm ring-1 ring-inset ring-gold-400/40 before:absolute before:inset-y-2 before:left-0 before:w-1 before:rounded-r-full before:bg-brand-700'
-          : 'text-gold-50/85 hover:bg-white/10 hover:text-white',
-      )}
+      className={cn(ROW, active ? ROW_ACTIVE : ROW_IDLE)}
     >
-      <PendingGlow className="rounded-xl bg-white/15" />
+      <PendingGlow className="rounded-lg bg-white/15" />
       <Icon aria-hidden="true" />
       <span className="truncate">{item.label}</span>
+    </Link>
+  );
+}
+
+/** One family admin tab in the sidebar: switches in place on the admin page, links elsewhere. */
+function SideSectionEntry({ section }: { section: MenuSection }) {
+  const className = cn(ROW, section.current ? ROW_ACTIVE : ROW_IDLE);
+  const body = (
+    <>
+      {section.icon}
+      <span className="min-w-0 flex-1 truncate">{section.label}</span>
+      {section.badge ? (
+        <span
+          className="min-w-5 rounded-full bg-red-600 px-1.5 text-center text-xs font-semibold leading-5 text-white"
+          aria-label={`${section.badge} mục mới`}
+        >
+          {section.badge}
+        </span>
+      ) : null}
+    </>
+  );
+  if (section.onSelect) {
+    return (
+      <button
+        type="button"
+        aria-current={section.current ? 'page' : undefined}
+        onClick={section.onSelect}
+        className={className}
+      >
+        {body}
+      </button>
+    );
+  }
+  return (
+    <Link href={section.href} className={className}>
+      <PendingGlow className="rounded-lg bg-white/15" />
+      {body}
     </Link>
   );
 }
@@ -286,7 +353,6 @@ export function FamilyHeader({
   const [menuOpen, setMenuOpen] = useState(false);
   const sectionMenu = useSectionMenu();
   const [linkingGoogle, setLinkingGoogle] = useState(false);
-  const [adminGroupOpen, setAdminGroupOpen] = useState(false);
   const canLinkGoogle = Boolean(GOOGLE_CLIENT_ID) && viewer?.canLinkGoogle === true;
   useBodyScrollLock(menuOpen);
   const isManager = viewer?.role === 'MEMBER_PLUS' || viewer?.role === 'ADMIN';
@@ -356,6 +422,8 @@ export function FamilyHeader({
       }));
   // The tree designer (or a branch manager's "Quản lý chi") leads the menu as its main action.
   const featuredLink = managerLinks.find((link) => link.href === designerHref) ?? null;
+  // "Quản lý dòng họ" as one link, for the platform admin away from the family admin page.
+  const adminLink = managerLinks.find((link) => link.href === adminHref) ?? null;
   const managerEntries: MenuEntry[] = menuSections
     ? sectionEntries(FAMILY_ADMIN_SECTIONS.map((section) => section.id))
     : managerLinks
@@ -419,147 +487,105 @@ export function FamilyHeader({
           width={900}
           height={300}
           draggable={false}
-          className="pointer-events-none absolute bottom-0 left-0 w-full opacity-20 [mask-image:linear-gradient(to_bottom,transparent,black_40%)]"
+          className="pointer-events-none absolute bottom-0 left-0 w-full opacity-15 [mask-image:linear-gradient(to_bottom,transparent,black_40%)]"
         />
+
         <Link
           href={familyHref(family.slug, '')}
-          className="relative flex items-center gap-3 px-5 pb-5 pt-6"
+          className="relative flex items-center gap-3 px-4 pb-4 pt-5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-gold-200/70"
+          title={family.name}
         >
-          <span className="grid size-11 shrink-0 place-items-center rounded-full bg-white/10 ring-2 ring-gold-300/70">
-            <Landmark className="size-6 text-gold-100" strokeWidth={1.7} aria-hidden="true" />
+          <span className="grid size-10 shrink-0 place-items-center rounded-full bg-white/10 ring-2 ring-gold-300/70">
+            <Landmark className="size-5 text-gold-100" strokeWidth={1.7} aria-hidden="true" />
           </span>
-          <span className="min-w-0 font-display leading-tight">
-            <span className="block text-sm text-gold-100/90">Gia phả</span>
-            <span className="block truncate text-lg font-bold" title={family.name}>
+          <span className="min-w-0 leading-tight">
+            <span className="block text-[11px] font-semibold uppercase tracking-[0.16em] text-gold-200/80">
+              Gia phả
+            </span>
+            {/* Two lines before it is cut: family names are often long. */}
+            <span className="line-clamp-2 break-words font-display text-[17px] font-bold leading-snug">
               {family.name.replace(/^gia\s+phả\s+/i, '') || family.name}
             </span>
           </span>
         </Link>
 
+        {featuredLink ? (
+          // The main tool (tree designer, or a branch manager's branch) stays in view at the top.
+          <div className="relative px-3 pb-3">
+            <Link
+              href={featuredLink.href}
+              aria-current={featuredLink.active ? 'page' : undefined}
+              className={cn(
+                'group relative flex h-10 items-center gap-2.5 rounded-lg px-3 text-sm font-semibold transition duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold-200/70',
+                featuredLink.active
+                  ? 'bg-paper text-brand-800 shadow-sm ring-1 ring-inset ring-gold-400/40'
+                  : featuredLink.accent
+                    ? 'border border-brand-800/40 bg-brand-700 text-white shadow-[0_8px_18px_-12px_rgba(0,0,0,0.8)] hover:bg-brand-800'
+                    : 'bg-gradient-to-r from-gold-400/30 to-gold-500/10 text-gold-50 ring-1 ring-inset ring-gold-300/60 hover:from-gold-400/40 hover:text-white',
+              )}
+            >
+              <PendingGlow className="rounded-lg bg-white/15" />
+              <featuredLink.icon className="size-[18px] shrink-0" aria-hidden="true" />
+              <span className="min-w-0 flex-1 truncate">{featuredLink.label}</span>
+              <ChevronRight
+                className="size-4 shrink-0 opacity-70 transition-transform duration-200 group-hover:translate-x-0.5"
+                aria-hidden="true"
+              />
+            </Link>
+          </div>
+        ) : null}
+
         <nav
-          className="relative grid min-h-0 min-w-0 flex-1 grid-cols-1 content-start gap-1 overflow-y-auto overflow-x-hidden px-3 pb-3 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+          className="relative grid min-h-0 min-w-0 flex-1 grid-cols-1 content-start gap-4 overflow-y-auto overflow-x-hidden border-t border-white/10 px-3 pb-4 pt-3 [scrollbar-color:rgb(212_175_55/0.35)_transparent] [scrollbar-width:thin]"
           aria-label="Mục của dòng họ"
         >
-          {nav.map((item) => (
-            <SideNavEntry key={item.key} item={item} slug={family.slug} pathname={pathname} />
+          {groupNav(nav).map((group) => (
+            <SideGroup key={group.label} label={group.label}>
+              {group.items.map((item) => (
+                <li key={item.key}>
+                  <SideNavEntry item={item} slug={family.slug} pathname={pathname} />
+                </li>
+              ))}
+            </SideGroup>
           ))}
-          {managerLinks.length > 0 ? (
-            <span className="mx-3 mt-2 h-px bg-white/10" aria-hidden="true" />
-          ) : null}
-          {managerLinks.map((link) =>
-            menuSections && link.href === adminHref ? (
-              // The admin sections live here instead of a tab bar; always open on the admin page.
-              <div key={link.href} className="mt-1 grid min-w-0 grid-cols-1 gap-0.5">
-                <button
-                  type="button"
-                  aria-expanded={adminActive || adminGroupOpen}
-                  disabled={adminActive}
-                  onClick={() => setAdminGroupOpen((open) => !open)}
-                  className="flex h-11 items-center gap-3 rounded-xl bg-gradient-to-r from-gold-400/25 to-gold-500/10 px-3 text-left text-[15px] font-semibold text-gold-50 ring-1 ring-inset ring-gold-300/60 transition hover:from-gold-400/35 hover:to-gold-500/20 hover:text-white disabled:cursor-default"
+          {menuSections ? (
+            // The admin tabs are listed flat, always open: one click to any of them.
+            <SideGroup label="Quản lý dòng họ">
+              {menuSections.map((section) => (
+                <li key={section.id}>
+                  <SideSectionEntry section={section} />
+                </li>
+              ))}
+            </SideGroup>
+          ) : adminLink ? (
+            <SideGroup label="Quản lý">
+              <li>
+                <Link
+                  href={adminLink.href}
+                  aria-current={adminLink.active ? 'page' : undefined}
+                  className={cn(ROW, adminLink.active ? ROW_ACTIVE : ROW_IDLE)}
                 >
-                  <link.icon className="size-5 shrink-0 text-gold-300" aria-hidden="true" />
-                  <span className="min-w-0 flex-1 truncate">{link.label}</span>
-                  <ChevronDown
-                    className={cn(
-                      'size-4 shrink-0 text-gold-300/80 transition-transform duration-200',
-                      (adminActive || adminGroupOpen) && 'rotate-180',
-                    )}
-                    aria-hidden="true"
-                  />
-                </button>
-                {adminActive || adminGroupOpen ? (
-                  <ul className="ml-5 grid min-w-0 grid-cols-1 gap-0.5 border-l border-white/15 py-1 pl-2">
-                    {menuSections.map((section) => {
-                      const className = cn(
-                        'relative flex h-10 w-full min-w-0 items-center gap-2.5 rounded-lg px-3 text-left text-sm transition [&_svg]:size-4 [&_svg]:shrink-0',
-                        section.current
-                          ? 'bg-paper font-semibold text-brand-800 shadow-sm [&_svg]:text-brand-700'
-                          : 'text-gold-50/80 hover:bg-white/10 hover:text-white [&_svg]:text-gold-300/80',
-                      );
-                      const body = (
-                        <>
-                          {section.icon}
-                          <span className="min-w-0 flex-1 truncate">{section.label}</span>
-                          {section.badge ? (
-                            <span className="min-w-5 rounded-full bg-red-600 px-1.5 text-center text-xs font-semibold leading-5 text-white">
-                              {section.badge}
-                            </span>
-                          ) : null}
-                        </>
-                      );
-                      return (
-                        <li key={section.id}>
-                          {section.onSelect ? (
-                            <button
-                              type="button"
-                              aria-current={section.current ? 'page' : undefined}
-                              onClick={section.onSelect}
-                              className={className}
-                            >
-                              {body}
-                            </button>
-                          ) : (
-                            <Link href={section.href} className={className}>
-                              {body}
-                            </Link>
-                          )}
-                        </li>
-                      );
-                    })}
-                  </ul>
-                ) : null}
-              </div>
-            ) : (
-              <Link
-                key={link.href}
-                href={link.href}
-                aria-current={link.active ? 'page' : undefined}
-                className={cn(
-                  'group relative mt-1 flex h-11 items-center gap-3 rounded-xl px-3 text-[15px] font-semibold transition duration-200',
-                  link.active
-                    ? 'bg-paper text-brand-800 shadow-sm ring-1 ring-inset ring-gold-400/40 before:absolute before:inset-y-2 before:left-0 before:w-1 before:rounded-r-full before:bg-brand-700'
-                    : link.accent
-                      ? 'border border-brand-800/40 bg-brand-700 text-white shadow-[0_8px_18px_-12px_rgba(74,46,18,0.8)] hover:bg-brand-800'
-                      : 'bg-gradient-to-r from-gold-400/25 to-gold-500/10 text-gold-50 shadow-[0_0_18px_rgba(212,175,55,0.18)] ring-1 ring-inset ring-gold-300/60 hover:from-gold-400/35 hover:to-gold-500/20 hover:text-white',
-                )}
-              >
-                <PendingGlow className="rounded-xl bg-white/15" />
-                <link.icon
-                  className={cn(
-                    'size-5 shrink-0',
-                    link.active ? undefined : link.accent ? 'text-white' : 'text-gold-300',
-                  )}
-                  aria-hidden="true"
-                />
-                <span className="min-w-0 flex-1 truncate">{link.label}</span>
-                <ChevronRight
-                  className={cn(
-                    'size-4 shrink-0 transition-transform duration-200 group-hover:translate-x-0.5',
-                    link.active
-                      ? 'text-brand-700/60'
-                      : link.accent
-                        ? 'text-white/70'
-                        : 'text-gold-300/80',
-                  )}
-                  aria-hidden="true"
-                />
-              </Link>
-            ),
-          )}
+                  <PendingGlow className="rounded-lg bg-white/15" />
+                  <adminLink.icon aria-hidden="true" />
+                  <span className="truncate">{adminLink.label}</span>
+                </Link>
+              </li>
+            </SideGroup>
+          ) : null}
         </nav>
 
-        <div className="relative mt-auto grid gap-3 border-t border-white/10 px-4 py-4">
+        <div className="relative grid gap-2 border-t border-white/10 p-3">
           {viewer ? (
             <>
-              <div className="flex items-center gap-3">
-                <span className="grid size-10 shrink-0 place-items-center rounded-full bg-gold-50 text-brand-700 ring-1 ring-gold-300/50">
-                  <UserRound className="size-5" aria-hidden="true" />
+              <div className="flex items-center gap-2.5 rounded-xl bg-black/15 p-2 ring-1 ring-inset ring-white/10">
+                <span className="grid size-9 shrink-0 place-items-center rounded-full bg-gold-50 text-brand-700 ring-1 ring-gold-300/50">
+                  <UserRound className="size-[18px]" aria-hidden="true" />
                 </span>
-                <span className="min-w-0 flex-1">
+                <span className="min-w-0 flex-1 leading-tight">
                   <span className="block truncate text-sm font-semibold" title={viewer.displayName}>
                     {viewer.displayName}
                   </span>
-                  <span className="block text-xs text-white/60">
+                  <span className="block text-xs text-gold-100/70">
                     {viewer.role === 'ADMIN'
                       ? 'Quản trị viên'
                       : viewer.role === 'MEMBER_PLUS'
@@ -569,20 +595,20 @@ export function FamilyHeader({
                           : 'Thành viên'}
                   </span>
                 </span>
+                <div className="shrink-0 [&>button]:size-9 [&>button]:border-white/20 [&>button]:bg-white/10 [&>button]:text-white [&>button]:hover:bg-white/20">
+                  <LogoutButton iconOnly />
+                </div>
               </div>
               {canLinkGoogle ? (
                 <button
                   type="button"
                   onClick={() => setLinkingGoogle(true)}
-                  className="flex h-9 items-center justify-center gap-2 rounded-lg bg-paper text-sm font-semibold text-brand-800 hover:bg-white"
+                  className="flex h-9 items-center justify-center gap-2 rounded-lg bg-paper text-sm font-semibold text-brand-800 hover:bg-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold-200/70"
                 >
                   <Link2 className="size-4" aria-hidden="true" />
                   Liên kết Google
                 </button>
               ) : null}
-              <div className="[&>button]:h-9 [&>button]:w-full [&>button]:border-white/20 [&>button]:bg-white/10 [&>button]:text-white [&>button]:hover:bg-white/20">
-                <LogoutButton />
-              </div>
             </>
           ) : (
             <Link

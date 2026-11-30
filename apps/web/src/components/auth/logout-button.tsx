@@ -9,7 +9,14 @@ import { useToast } from '@/components/ui/toast';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { logout as requestLogout } from '@/lib/auth-api';
 
-export function LogoutButton({ compactOnMobile = false }: { compactOnMobile?: boolean }) {
+export function LogoutButton({
+  compactOnMobile = false,
+  iconOnly = false,
+}: {
+  compactOnMobile?: boolean;
+  /** Just the icon, named by its label and tooltip; for tight spots such as the sidebar. */
+  iconOnly?: boolean;
+}) {
   const router = useRouter();
   const showToast = useToast();
   const [submitting, setSubmitting] = useState(false);
@@ -35,14 +42,18 @@ export function LogoutButton({ compactOnMobile = false }: { compactOnMobile?: bo
     <Button
       type="button"
       variant="outline"
+      size={iconOnly ? 'icon' : undefined}
       onClick={logout}
       disabled={submitting}
       aria-label={submitting ? 'Đang đăng xuất' : 'Đăng xuất'}
+      title={iconOnly ? 'Đăng xuất' : undefined}
     >
       <LogOut className="size-4" aria-hidden="true" />
-      <span className={compactOnMobile ? 'hidden min-[420px]:inline' : undefined}>
-        {submitting ? 'Đang đăng xuất…' : 'Đăng xuất'}
-      </span>
+      {iconOnly ? null : (
+        <span className={compactOnMobile ? 'hidden min-[420px]:inline' : undefined}>
+          {submitting ? 'Đang đăng xuất…' : 'Đăng xuất'}
+        </span>
+      )}
     </Button>
   );
 }
