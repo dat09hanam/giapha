@@ -1,4 +1,12 @@
-import { IsBoolean, IsOptional, IsString, Matches, MaxLength, MinLength } from 'class-validator';
+import {
+  IsBoolean,
+  IsOptional,
+  IsString,
+  IsUUID,
+  Matches,
+  MaxLength,
+  MinLength,
+} from 'class-validator';
 
 import {
   AMBASSADOR_CODE_MESSAGE,
@@ -7,6 +15,11 @@ import {
 import { GoogleCredentialDto } from '../../auth/dto/google-credential.dto.js';
 
 export class GoogleSignupDto extends GoogleCredentialDto {
+  /** The free plan chosen in the price list; without it, the plan marked for Google sign-up. */
+  @IsOptional()
+  @IsUUID()
+  planId?: string;
+
   @IsString()
   @MinLength(2)
   @MaxLength(100)

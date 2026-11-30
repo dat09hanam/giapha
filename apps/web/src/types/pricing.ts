@@ -138,7 +138,8 @@ export type ServiceRegistrationInput = {
   email?: string;
   phone: string;
   ambassadorCode?: string;
-  agreed: boolean;
+  /** Omitted for a paid plan: its terms are ticked on the payment step. */
+  agreed?: boolean;
 };
 
 /** The family a paid sign-up opened; `accounts` only in the answer that opened it. */

@@ -164,9 +164,16 @@ export class ServiceRegistrationsService {
     if (editId) await this.assertEditable(editId, input.planId);
     const plan = await this.prisma.pricingPlan.findFirst({
       where: { id: input.planId, isActive: true },
-      select: { id: true, name: true },
+      select: { id: true, name: true, price: true },
     });
     if (!plan) throw new BadRequestException(PLAN_UNAVAILABLE);
+    // A free plan is opened at once through Google sign-up (`/auth/google/register`), so it is
+    // never left as an anonymous request for the admin.
+    if (plan.price <= 0) {
+      throw new BadRequestException(
+        'Gói miễn phí cần liên kết tài khoản Google của Trưởng họ để đăng ký.',
+      );
+    }
     // A mistyped code is refused now, while the visitor can still correct it.
     await findActiveAmbassadorId(this.prisma, input.ambassadorCode);
     if (

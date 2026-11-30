@@ -69,25 +69,21 @@ function Steps({ labels, current }: { labels: readonly string[]; current: number
 
 /**
  * The public sign-up form, the same two steps for every plan:
- * 1. the family's details, with the Google account to become clan head (optional);
+ * 1. the family's details, with the Google account to become clan head;
  * 2. payment: the VietQR transfer for a paid plan with online payment on, otherwise a thank-you
  *    while the admin follows up.
- * A paid plan's family is opened once the money arrives (see `SignupPaymentStep`); a free
- * self-service plan opens it at once when Google is linked.
+ * A free plan needs Google and opens the family at once; a paid plan's Google is optional and its
+ * family is opened once the money arrives (see `SignupPaymentStep`).
  */
 export function PlanRegistrationDialog({
   plan,
-  selfService = false,
   onClose,
 }: {
   plan: PricingPlan;
-  /** The plan the admin marked for Google self-service sign-up. */
-  selfService?: boolean;
   onClose: () => void;
 }) {
   const router = useRouter();
-  // Only a free self-service plan opens the family at once; a paid one waits for the money.
-  const instant = selfService && plan.price === 0;
+  const free = plan.price === 0;
   const showToast = useToast();
   const [stage, setStage] = useState<Stage>('details');
   const [details, setDetails] = useState(EMPTY_FAMILY_SIGNUP);
@@ -95,7 +91,7 @@ export function PlanRegistrationDialog({
   const [error, setError] = useState<string | null>(null);
   const [registered, setRegistered] = useState<ServiceRegistrationCreated | null>(null);
   const [opened, setOpened] = useState<GoogleSignupResult | null>(null);
-  // Linked in step 1 (optional); sent with the sign-up.
+  // Linked in step 1 (required for a free plan); sent with the sign-up.
   const [google, setGoogle] = useState<{ credential: string; email: string } | null>(null);
 
   /** Validates step 1 and sends it, through Google when an account was linked. */
@@ -103,6 +99,10 @@ export function PlanRegistrationDialog({
     event.preventDefault();
     if (!details.deathAnniversary) {
       setError('Hãy chọn ngày giỗ họ.');
+      return;
+    }
+    if (free && !google) {
+      setError('Gói miễn phí cần liên kết tài khoản Google của Trưởng họ.');
       return;
     }
     void run(() => (google ? withGoogle(google.credential) : register()));
@@ -118,8 +118,7 @@ export function PlanRegistrationDialog({
       phone: phoneDigits(details.headPhone),
       ambassadorCode: details.ambassadorCode || undefined,
       googleCredential: credential,
-      // A paid plan's terms are ticked on the payment step.
-      agreed: plan.price === 0 ? details.agreed : undefined,
+      // Only paid plans come here; their terms are ticked on the payment step.
     };
     // Coming back from the payment step corrects the same sign-up instead of sending another.
     setRegistered(
@@ -143,8 +142,8 @@ export function PlanRegistrationDialog({
   }
 
   async function withGoogle(credential: string): Promise<void> {
-    if (!instant) return register(credential);
-    // Self-service: an account that already has a family is simply signed in to it.
+    if (!free) return register(credential);
+    // A free plan opens at once; an account that already has a family is signed in to it.
     const result = await loginWithGoogle(credential);
     if (result.status === 'signed-in') {
       showToast({ kind: 'success', message: 'Tài khoản Google này đã có gia phả. Đã đăng nhập.' });
@@ -152,7 +151,9 @@ export function PlanRegistrationDialog({
       router.refresh();
       return;
     }
-    setOpened(await signUpWithGoogle(toGoogleSignupInput(credential, details)));
+    setOpened(
+      await signUpWithGoogle({ ...toGoogleSignupInput(credential, details), planId: plan.id }),
+    );
     setStage('finish');
   }
 
@@ -199,7 +200,9 @@ export function PlanRegistrationDialog({
               disabled={busy}
             />
             <div className="grid gap-2 rounded-xl border border-gold-500/30 bg-gold-50/60 px-4 py-3">
-              <p className="text-sm font-semibold text-brand-950">Liên kết Google cho Trưởng họ</p>
+              <p className="text-sm font-semibold text-brand-950">
+                Liên kết Google cho Trưởng họ{free ? ' *' : ''}
+              </p>
               {google ? (
                 <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-emerald-800">
                   <CheckCircle2 className="size-4 shrink-0" aria-hidden="true" />
@@ -216,8 +219,8 @@ export function PlanRegistrationDialog({
               ) : (
                 <>
                   <p className="text-xs leading-5 text-stone-600">
-                    {instant
-                      ? 'Liên kết để mở gia phả ngay và đăng nhập bằng Google. Nếu tài khoản đã có gia phả, bạn sẽ được đăng nhập vào gia phả đó.'
+                    {free
+                      ? 'Gói miễn phí đăng ký bằng tài khoản Google: gia phả được mở ngay và Trưởng họ đăng nhập bằng tài khoản này. Nếu tài khoản đã có gia phả, bạn sẽ được đăng nhập vào gia phả đó.'
                       : 'Trưởng họ sẽ đăng nhập bằng tài khoản này. Bỏ qua thì chúng tôi cấp tài khoản và mật khẩu khi mở gia phả.'}
                   </p>
                   <div className="flex justify-center">
@@ -239,7 +242,7 @@ export function PlanRegistrationDialog({
             ) : null}
             <button type="submit" className={styles.submit} disabled={busy}>
               {busy ? <InlineLoader className="size-4" /> : null}
-              {plan.price > 0 ? 'Tiếp tục thanh toán' : 'Gửi đăng ký'}
+              {free ? 'Tạo gia phả' : 'Tiếp tục thanh toán'}
               {busy ? null : <ArrowRight size={18} aria-hidden="true" />}
             </button>
           </form>

@@ -22,8 +22,8 @@ export class SignupService {
   ) {}
 
   /**
-   * Opens a family on the plan the admin marked for Google sign-up, with the Google account as
-   * its clan head, and signs them in.
+   * Opens a family on a free plan, with the Google account as its clan head, and signs them in:
+   * the plan chosen in the price list, or else the one the admin marked for Google sign-up.
    */
   async registerWithGoogle(
     identity: GoogleIdentity,
@@ -42,7 +42,9 @@ export class SignupService {
     }
 
     const plan = await this.prisma.pricingPlan.findFirst({
-      where: { googleSignup: true, isActive: true },
+      where: input.planId
+        ? { id: input.planId, isActive: true }
+        : { googleSignup: true, isActive: true },
       select: { id: true, price: true },
     });
     if (!plan) throw new BadRequestException('Đăng ký bằng Google hiện đang tạm đóng.');

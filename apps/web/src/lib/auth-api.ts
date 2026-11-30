@@ -181,6 +181,8 @@ export function linkGoogleAccount(credential: string): Promise<AuthProfile> {
 
 export type GoogleSignupInput = {
   credential: string;
+  /** The free plan chosen in the price list; omitted on /dang-ky (the plan marked for Google). */
+  planId?: string;
   name: string;
   deathAnniversary: string;
   ancestryOrigin?: string;
