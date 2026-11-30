@@ -10,6 +10,7 @@ import {
   ParseUUIDPipe,
   Patch,
   Post,
+  Put,
   UseGuards,
 } from '@nestjs/common';
 
@@ -27,6 +28,7 @@ import {
   ServiceRegistrationsService,
   type ServiceRegistrationCreated,
   type ServiceRegistrationResponse,
+  type SignupPaymentView,
 } from './service-registrations.service.js';
 
 @Controller('service-registrations')
@@ -48,17 +50,39 @@ export class ServiceRegistrationsController {
   }
 
   /**
+   * The visitor went back from the payment step and corrected the sign-up. Public like the
+   * payment poll: the random registration id is the capability.
+   */
+  @Put(':id')
+  @UseGuards(AuthThrottleGuard)
+  async edit(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() input: CreateServiceRegistrationDto,
+  ): Promise<ServiceRegistrationCreated> {
+    const google = input.googleCredential ? await this.google.verify(input.googleCredential) : null;
+    return this.registrations.create(input, google, id);
+  }
+
+  /** The terms ticked on the payment step, before the transfer is shown. */
+  @Post(':id/consent')
+  @UseGuards(AuthThrottleGuard)
+  @HttpCode(204)
+  consent(@Param('id', ParseUUIDPipe) id: string): Promise<void> {
+    return this.registrations.consent(id);
+  }
+
+  /**
    * The visitor's sign-up transfer, polled by the form's payment step. Public: the registration
    * and payment ids (both random UUIDs, known only to the visitor) are the capability, and the
-   * answer holds no personal details.
+   * answer holds no personal details beyond the family's logins, answered once when it opens.
    */
   @Get(':id/payments/:paymentId')
   @Header('Cache-Control', 'no-store')
   payment(
     @Param('id', ParseUUIDPipe) id: string,
     @Param('paymentId', ParseUUIDPipe) paymentId: string,
-  ): Promise<PlanPaymentView> {
-    return this.payments.get({ registrationId: id }, paymentId);
+  ): Promise<SignupPaymentView> {
+    return this.registrations.signupPayment(id, paymentId);
   }
 
   /** "Báo quản trị viên kiểm tra" from the payment step; asking again changes nothing. */

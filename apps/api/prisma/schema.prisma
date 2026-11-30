@@ -661,7 +661,11 @@ model ServiceRegistration {
   /// The Google account the visitor verified to become clan head; null when they skipped it.
   googleSub        String?                   @db.VarChar(255)
   googleEmail      String?                   @db.VarChar(191)
-  consentAt        DateTime
+  /// Set once the paid sign-up opened its family (claimed before opening, so it happens once).
+  familyOpenedAt   DateTime?
+  openedFamilyId   String?                   @db.Char(36)
+  /// When the visitor agreed to the terms; for a paid plan, ticked on the payment step.
+  consentAt        DateTime?
   status           ServiceRegistrationStatus @default(NEW)
   adminNote        String?                   @db.VarChar(1000)
   /// When an admin first opened the registrations list after it arrived; null counts as unread.

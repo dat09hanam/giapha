@@ -1,20 +1,28 @@
 'use client';
 
-import {Handle, Position, ReactFlow, ReactFlowProvider, type Node, type NodeProps, type NodeTypes} from '@xyflow/react';
+import {
+  Handle,
+  Position,
+  ReactFlow,
+  ReactFlowProvider,
+  type Node,
+  type NodeProps,
+  type NodeTypes,
+} from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
-import {GitBranch} from 'lucide-react';
-import {useMemo, useState} from 'react';
+import { GitBranch } from 'lucide-react';
+import { useMemo, useState } from 'react';
 
-import {InlineLoader} from '@/components/ui/heritage-loader';
-import {familyEdgeTypes} from '@/components/tree/family-link-edge';
-import {Button} from '@/components/ui/button';
-import {computeGenerations, layoutFamily, type LayoutDimensions} from '@/lib/family-layout';
-import {displayPersonName} from '@/lib/person-name';
-import {familyEdges} from '@/lib/tree-layout';
-import {cn} from '@/lib/utils';
+import { InlineLoader } from '@/components/ui/heritage-loader';
+import { familyEdgeTypes } from '@/components/tree/family-link-edge';
+import { Button } from '@/components/ui/button';
+import { computeGenerations, layoutFamily, type LayoutDimensions } from '@/lib/family-layout';
+import { displayPersonName } from '@/lib/person-name';
+import { familyEdges } from '@/lib/tree-layout';
+import { cn } from '@/lib/utils';
 import type { FamilyTreeResponse, Person } from '@/types/family-tree';
-import {yearOf} from '@/lib/partial-date';
-import {ScrollDialog} from '@/components/ui/scroll-dialog';
+import { yearOf } from '@/lib/partial-date';
+import { ScrollDialog } from '@/components/ui/scroll-dialog';
 
 type Blocked = { kind: 'assigned' | 'inside' | 'contains'; owner: string };
 

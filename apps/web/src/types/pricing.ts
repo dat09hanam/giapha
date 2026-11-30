@@ -140,3 +140,16 @@ export type ServiceRegistrationInput = {
   ambassadorCode?: string;
   agreed: boolean;
 };
+
+/** The family a paid sign-up opened; `accounts` only in the answer that opened it. */
+export type OpenedSignupFamily = {
+  name: string;
+  slug: string;
+  /** The clan head signs in with the Google account linked in step 2. */
+  google: boolean;
+  accounts: {
+    /** Null when the clan head signs in with Google. */
+    clanHead: { username: string; password: string } | null;
+    member: { username: string; password: string };
+  } | null;
+};

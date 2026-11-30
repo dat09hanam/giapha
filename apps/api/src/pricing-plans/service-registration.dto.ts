@@ -1,6 +1,6 @@
 import { ServiceRegistrationStatus } from '@prisma/client';
 import {
-  Equals,
+  IsBoolean,
   IsEmail,
   IsEnum,
   IsOptional,
@@ -63,8 +63,10 @@ export class CreateServiceRegistrationDto {
   @Matches(AMBASSADOR_CODE_PATTERN, { message: AMBASSADOR_CODE_MESSAGE })
   ambassadorCode?: string;
 
-  @Equals(true, { message: 'Bạn cần đồng ý với Chính sách bảo mật và Quy định sử dụng dịch vụ.' })
-  agreed!: boolean;
+  /** A paid plan's visitor agrees on the payment step instead (see `consent`). */
+  @IsOptional()
+  @IsBoolean()
+  agreed?: boolean;
 }
 
 export class UpdateServiceRegistrationDto {

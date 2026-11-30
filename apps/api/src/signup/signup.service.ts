@@ -42,10 +42,17 @@ export class SignupService {
     }
 
     const plan = await this.prisma.pricingPlan.findFirst({
-      where: { googleSignup: true },
-      select: { id: true },
+      where: { googleSignup: true, isActive: true },
+      select: { id: true, price: true },
     });
     if (!plan) throw new BadRequestException('Đăng ký bằng Google hiện đang tạm đóng.');
+    // Opening a family here skips payment, so only a free plan may be opened this way; a paid
+    // one goes through the sign-up form and is opened once the money arrives.
+    if (plan.price > 0) {
+      throw new BadRequestException(
+        'Gói này cần thanh toán. Hãy đăng ký trong Bảng giá để thanh toán và mở gia phả.',
+      );
+    }
 
     const created = await this.families.createFamily(
       {

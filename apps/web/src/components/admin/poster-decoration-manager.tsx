@@ -274,8 +274,8 @@ function BackgroundEditor({
               className="rounded-xl border bg-white px-3 py-2 text-sm file:mr-3 file:rounded-lg file:border-0 file:bg-brand-900 file:px-3 file:py-1.5 file:text-white"
             />
             <span className="text-xs leading-5 text-stone-500">
-              PNG, JPG hoặc WEBP, tỉ lệ 16:9 với hoa văn vẽ sẵn. Ảnh lớn được tự thu nhỏ để
-              tải nhanh trên điện thoại.
+              PNG, JPG hoặc WEBP, tỉ lệ 16:9 với hoa văn vẽ sẵn. Ảnh lớn được tự thu nhỏ để tải
+              nhanh trên điện thoại.
             </span>
           </label>
 

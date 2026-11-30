@@ -1,11 +1,11 @@
 'use client';
 
-import {Camera, SwitchCamera} from 'lucide-react';
-import {useEffect, useRef, useState} from 'react';
+import { Camera, SwitchCamera } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
 
-import {InlineLoader} from '@/components/ui/heritage-loader';
-import {Button} from '@/components/ui/button';
-import {ScrollDialog} from '@/components/ui/scroll-dialog';
+import { InlineLoader } from '@/components/ui/heritage-loader';
+import { Button } from '@/components/ui/button';
+import { ScrollDialog } from '@/components/ui/scroll-dialog';
 
 type Facing = 'user' | 'environment';
 

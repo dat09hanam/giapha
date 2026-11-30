@@ -9,6 +9,10 @@ import type {
   ServiceRegistrationStatus,
 } from '@/types/pricing';
 import type { PlanPayment } from '@/types/family-plan';
+import type { OpenedSignupFamily } from '@/types/pricing';
+
+/** The sign-up transfer; `opened` is the family it opened once paid. */
+export type SignupPayment = PlanPayment & { opened?: OpenedSignupFamily | null };
 
 const API_URL = (process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4000/api').replace(/\/$/, '');
 
@@ -64,13 +68,37 @@ export function submitServiceRegistration(
   );
 }
 
+/** The visitor went back from the payment step and corrected their sign-up. */
+export function editServiceRegistration(
+  id: string,
+  input: ServiceRegistrationInput,
+): Promise<ServiceRegistrationCreated> {
+  return apiFetch<ServiceRegistrationCreated>(
+    `${API_URL}/service-registrations/${encodeURIComponent(id)}`,
+    { method: 'PUT', headers: JSON_HEADERS, body: JSON.stringify(input) },
+    'cập nhật đăng ký',
+  );
+}
+
+/** The terms ticked on the payment step, before the transfer is shown. */
+export async function consentToSignup(id: string): Promise<void> {
+  await apiFetch<void>(
+    `${API_URL}/service-registrations/${encodeURIComponent(id)}/consent`,
+    { method: 'POST', headers: { Accept: 'application/json' } },
+    'ghi nhận đồng ý',
+  );
+}
+
 function signupPaymentUrl(registrationId: string, paymentId: string): string {
   return `${API_URL}/service-registrations/${encodeURIComponent(registrationId)}/payments/${encodeURIComponent(paymentId)}`;
 }
 
 /** The sign-up transfer, polled by the form's payment step until the money arrives. */
-export function getSignupPayment(registrationId: string, paymentId: string): Promise<PlanPayment> {
-  return apiFetch<PlanPayment>(
+export function getSignupPayment(
+  registrationId: string,
+  paymentId: string,
+): Promise<SignupPayment> {
+  return apiFetch<SignupPayment>(
     signupPaymentUrl(registrationId, paymentId),
     { headers: { Accept: 'application/json' }, cache: 'no-store' },
     'kiểm tra thanh toán',

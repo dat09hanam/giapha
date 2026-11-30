@@ -1,17 +1,32 @@
 'use client';
 
-import {Briefcase, CalendarDays, Flame, Flower2, GraduationCap, HeartHandshake, House, MapPin, MapPinned, FilePenLine, MessagesSquare, Phone, ScrollText, UsersRound} from 'lucide-react';
-import {useState, type ReactNode} from 'react';
+import {
+  Briefcase,
+  CalendarDays,
+  Flame,
+  Flower2,
+  GraduationCap,
+  HeartHandshake,
+  House,
+  MapPin,
+  MapPinned,
+  FilePenLine,
+  MessagesSquare,
+  Phone,
+  ScrollText,
+  UsersRound,
+} from 'lucide-react';
+import { useState, type ReactNode } from 'react';
 
-import {EditSuggestionForm} from '@/components/tree/edit-suggestion-form';
-import {PersonAvatar} from '@/components/ui/person-avatar';
-import {familyMediaSrc} from '@/lib/media-api';
-import {displayPersonTitle} from '@/lib/person-name';
-import {displayPhone} from '@/lib/phone';
-import {phoneHref} from '@/lib/site-contact';
+import { EditSuggestionForm } from '@/components/tree/edit-suggestion-form';
+import { PersonAvatar } from '@/components/ui/person-avatar';
+import { familyMediaSrc } from '@/lib/media-api';
+import { displayPersonTitle } from '@/lib/person-name';
+import { displayPhone } from '@/lib/phone';
+import { phoneHref } from '@/lib/site-contact';
 import type { FamilyTreeRelationship, Gender, MaritalStatus, Person } from '@/types/family-tree';
-import {sortKeyOf, formatPartialDate, yearOf} from '@/lib/partial-date';
-import {ScrollDialog} from '@/components/ui/scroll-dialog';
+import { sortKeyOf, formatPartialDate, yearOf } from '@/lib/partial-date';
+import { ScrollDialog } from '@/components/ui/scroll-dialog';
 
 const MARITAL_STATUS_LABEL: Record<MaritalStatus, string> = {
   SINGLE: 'Độc thân',

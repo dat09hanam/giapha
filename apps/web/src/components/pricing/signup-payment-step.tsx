@@ -1,6 +1,7 @@
 'use client';
 
 import {
+  ArrowLeft,
   ArrowRight,
   BellRing,
   CheckCircle2,
@@ -9,19 +10,82 @@ import {
   TriangleAlert,
   XCircle,
 } from 'lucide-react';
+import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 
 import { formatMoney, TransferDetails } from '@/components/payments/transfer-details';
 import { InlineLoader } from '@/components/ui/heritage-loader';
 import { getApiErrorMessage } from '@/lib/api-error';
-import { getSignupPayment, reportSignupPayment } from '@/lib/pricing-api';
+import {
+  consentToSignup,
+  getSignupPayment,
+  reportSignupPayment,
+  type SignupPayment,
+} from '@/lib/pricing-api';
 import { formatPlanDuration } from '@/lib/pricing-plans';
+import { SITE_POLICY_LINKS } from '@/lib/site-contact';
 import type { PlanPayment } from '@/types/family-plan';
+import type { OpenedSignupFamily } from '@/types/pricing';
 
 import styles from './pricing.module.css';
 
 /** How often the step asks whether the transfer has arrived. */
 const POLL_MS = 4000;
+
+function Login({
+  label,
+  username,
+  password,
+}: {
+  label: string;
+  username: string;
+  password: string;
+}) {
+  return (
+    <div className="grid gap-1 rounded-xl border border-gold-500/30 bg-white/70 px-4 py-3 text-left text-sm">
+      <p className="font-medium text-brand-950">{label}</p>
+      <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1">
+        <dt className="text-stone-500">Tên đăng nhập</dt>
+        <dd className="break-all font-semibold text-stone-900">{username}</dd>
+        <dt className="text-stone-500">Mật khẩu</dt>
+        <dd className="break-all font-semibold text-stone-900">{password}</dd>
+      </dl>
+    </div>
+  );
+}
+
+/** Paid and the family is open: the logins (shown once), then on to the login page. */
+function Opened({ opened, amount }: { opened: OpenedSignupFamily; amount: number }) {
+  const router = useRouter();
+  return (
+    <div className="grid gap-3.5">
+      <p className="flex items-start gap-2 rounded-xl border border-emerald-300 bg-emerald-50 px-4 py-3 text-sm leading-6 text-emerald-900">
+        <CheckCircle2 className="mt-0.5 size-5 shrink-0 text-emerald-600" aria-hidden="true" />
+        <span>
+          Đã nhận {formatMoney(amount)} và tạo gia phả <strong>{opened.name}</strong>.{' '}
+          {opened.google
+            ? 'Trưởng họ đăng nhập bằng tài khoản Google đã liên kết.'
+            : 'Hãy đăng nhập bằng tài khoản Trưởng họ bên dưới.'}
+        </span>
+      </p>
+      {opened.accounts ? (
+        <>
+          {opened.accounts.clanHead ? (
+            <Login label="Tài khoản Trưởng họ" {...opened.accounts.clanHead} />
+          ) : null}
+          <Login label="Tài khoản chung cho Thành viên" {...opened.accounts.member} />
+          <p className="text-xs leading-5 text-stone-500">
+            Hãy lưu lại, mật khẩu chỉ hiện một lần.
+          </p>
+        </>
+      ) : null}
+      <button type="button" className={styles.submit} onClick={() => router.push('/login')}>
+        Đến trang đăng nhập
+        <ArrowRight size={18} aria-hidden="true" />
+      </button>
+    </div>
+  );
+}
 
 function Outcome({
   payment,
@@ -71,20 +135,44 @@ function Outcome({
   );
 }
 
-/** The order before paying: plan, who signed up and the amount, with the "Thanh toán" button. */
+function BackLink({ onBack }: { onBack: () => void }) {
+  return (
+    <button type="button" className={styles.later} onClick={onBack}>
+      <ArrowLeft size={14} className="mr-1 inline" aria-hidden="true" />
+      Quay lại sửa thông tin đăng ký
+    </button>
+  );
+}
+
+/** The order before paying: plan, who signed up and the amount, with the "Xác nhận" button. */
 function OrderSummary({
   payment,
   name,
   phone,
   onPay,
-  onLater,
+  onBack,
 }: {
   payment: PlanPayment;
   name: string;
   phone: string;
-  onPay: () => void;
-  onLater: () => void;
+  onPay: () => Promise<void>;
+  onBack?: () => void;
 }) {
+  const [agreed, setAgreed] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function pay(): Promise<void> {
+    setBusy(true);
+    setError(null);
+    try {
+      await onPay();
+    } catch (caught: unknown) {
+      setError(getApiErrorMessage(caught, 'xác nhận thanh toán'));
+      setBusy(false);
+    }
+  }
+
   const rows: [label: string, value: string][] = [
     ['Gói dịch vụ', payment.planName],
     [
@@ -114,26 +202,59 @@ function OrderSummary({
           <dd className="text-xl font-bold text-brand-800">{formatMoney(payment.amount)}</dd>
         </div>
       </dl>
-      <p className="text-center text-xs leading-5 text-stone-500">
-        Thanh toán bằng chuyển khoản ngân hàng qua mã VietQR; hệ thống tự xác nhận khi nhận được
-        tiền.
-      </p>
-      <button type="button" className={styles.submit} onClick={onPay}>
-        Thanh toán
-        <ArrowRight size={18} aria-hidden="true" />
+      <label className={styles.consent}>
+        <input
+          type="checkbox"
+          checked={agreed}
+          onChange={(event) => setAgreed(event.currentTarget.checked)}
+        />
+        <span>
+          Tôi đồng ý với{' '}
+          <a
+            className={styles.policy}
+            href={SITE_POLICY_LINKS.terms}
+            target="_blank"
+            rel="noopener"
+          >
+            Quy định sử dụng dịch vụ
+          </a>{' '}
+          và{' '}
+          <a
+            className={styles.policy}
+            href={SITE_POLICY_LINKS.privacy}
+            target="_blank"
+            rel="noopener"
+          >
+            Chính sách bảo mật
+          </a>
+        </span>
+      </label>
+      {error ? (
+        <p className={styles.formError} role="alert">
+          {error}
+        </p>
+      ) : null}
+      <button
+        type="button"
+        className={styles.submit}
+        disabled={!agreed || busy}
+        title={agreed ? undefined : 'Hãy đồng ý với quy định sử dụng để tiếp tục.'}
+        onClick={() => void pay()}
+      >
+        {busy ? <InlineLoader className="size-4" /> : null}
+        Xác nhận
+        {busy ? null : <ArrowRight size={18} aria-hidden="true" />}
       </button>
-      <button type="button" className={styles.later} onClick={onLater}>
-        Thanh toán sau — chúng tôi sẽ liên hệ hướng dẫn
-      </button>
+      {onBack ? <BackLink onBack={onBack} /> : null}
     </div>
   );
 }
 
 /**
- * Second step of the sign-up dialog. It opens on the order with a "Thanh toán" button, which shows
+ * Second step of the sign-up dialog. It opens on the order with a "Xác nhận" button, which shows
  * the VietQR transfer for the plan (its code was issued with the sign-up). SePay reports the money
  * to the server; the step then polls and turns into the result by itself. The sign-up is already
- * saved, so "Thanh toán sau" simply closes and the admin follows up as before.
+ * saved, so closing the dialog simply leaves it for the admin to follow up.
  */
 export function SignupPaymentStep({
   registrationId,
@@ -141,6 +262,7 @@ export function SignupPaymentStep({
   name,
   phone,
   onClose,
+  onBack,
 }: {
   registrationId: string;
   initial: PlanPayment;
@@ -148,8 +270,10 @@ export function SignupPaymentStep({
   name: string;
   phone: string;
   onClose: () => void;
+  /** Back to step 1 to correct the sign-up, while nothing has been paid. */
+  onBack?: () => void;
 }) {
-  const [payment, setPayment] = useState(initial);
+  const [payment, setPayment] = useState<SignupPayment>(initial);
   const [paying, setPaying] = useState(false);
   const [reporting, setReporting] = useState(false);
   const [reportError, setReportError] = useState<string | null>(null);
@@ -181,6 +305,9 @@ export function SignupPaymentStep({
     }
   }
 
+  if (payment.status === 'PAID' && payment.opened) {
+    return <Opened opened={payment.opened} amount={payment.amount} />;
+  }
   if (payment.status !== 'PENDING') {
     return <Outcome payment={payment} name={name} onClose={onClose} />;
   }
@@ -190,8 +317,11 @@ export function SignupPaymentStep({
         payment={payment}
         name={name}
         phone={phone}
-        onPay={() => setPaying(true)}
-        onLater={onClose}
+        onPay={async () => {
+          await consentToSignup(registrationId);
+          setPaying(true);
+        }}
+        onBack={onBack}
       />
     );
   }
@@ -265,9 +395,7 @@ export function SignupPaymentStep({
           {reportError}
         </p>
       ) : null}
-      <button type="button" className={styles.later} onClick={onClose}>
-        Thanh toán sau — chúng tôi sẽ liên hệ hướng dẫn
-      </button>
+      {onBack && !payment.reportedAt ? <BackLink onBack={onBack} /> : null}
     </div>
   );
 }

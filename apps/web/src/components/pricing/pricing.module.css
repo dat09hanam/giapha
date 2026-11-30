@@ -736,43 +736,57 @@ a.policy:hover {
 
 /* Sign-up dialog: "1 Thông tin đăng ký → 2 Thanh toán" for a plan paid online. */
 .steps {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
-  margin: 0 0 12px;
-  padding: 0;
-  list-style: none;
-}
-
-.step {
   display: flex;
   align-items: center;
   gap: 8px;
+  margin: 0 0 12px;
+  padding: 8px 12px;
+  border: 1px solid rgb(214 184 135 / 60%);
+  border-radius: 999px;
+  background: #fffdf8;
+  box-shadow: 0 1px 3px rgb(60 40 20 / 8%);
+  list-style: none;
+}
+
+/* One row: "① Thông tin dòng họ — ② Tài khoản Google — ③ Thanh toán". */
+.step {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: 6px;
   min-width: 0;
-  padding: 7px 10px;
-  border: 1px solid rgb(214 184 135 / 55%);
-  border-radius: 10px;
-  background: rgb(255 254 250 / 70%);
-  color: #7a6a58;
+  color: #6b5a47;
   font-size: 13px;
   font-weight: 600;
+  white-space: nowrap;
+}
+
+.step:not(:last-child)::after {
+  content: '';
+  flex: 1 1 12px;
+  min-width: 8px;
+  height: 2px;
+  border-radius: 2px;
+  background: #e3cfa8;
+}
+
+.step:last-child {
+  flex: 0 1 auto;
 }
 
 .stepNumber {
   display: grid;
   flex: none;
   place-items: center;
-  width: 24px;
-  height: 24px;
-  border: 1px solid #d6b887;
+  width: 22px;
+  height: 22px;
+  border: 1.5px solid #c9a76b;
   border-radius: 999px;
-  background: #fffdf8;
+  background: #fff;
   font-size: 12px;
 }
 
 .step[data-state='current'] {
-  border-color: #2f7a60;
-  background: #f1f8f4;
   color: #1f4a3b;
 }
 
@@ -786,9 +800,20 @@ a.policy:hover {
   color: #1f5a46;
 }
 
+.step[data-state='done']::after {
+  background: #1f5a46;
+}
+
 .step[data-state='done'] .stepNumber {
   border-color: #1f5a46;
   color: #1f5a46;
+}
+
+/* On a narrow screen only the current step keeps its label. */
+@media (max-width: 420px) {
+  .step:not([data-state='current']) > span:last-of-type {
+    display: none;
+  }
 }
 
 /* "Thanh toán sau": a quiet way out of the payment step. */

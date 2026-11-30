@@ -1,6 +1,6 @@
 'use client';
 
-import { ArrowLeft, ArrowRight, Check, CheckCircle2 } from 'lucide-react';
+import { ArrowRight, Check, CheckCircle2 } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { useState, type FormEvent } from 'react';
 
@@ -21,7 +21,7 @@ import {
   signUpWithGoogle,
   type GoogleSignupResult,
 } from '@/lib/auth-api';
-import { submitServiceRegistration } from '@/lib/pricing-api';
+import { editServiceRegistration, submitServiceRegistration } from '@/lib/pricing-api';
 import { formatPlanPrice } from '@/lib/pricing-plans';
 import { phoneDigits } from '@/lib/phone';
 import type { PricingPlan, ServiceRegistrationCreated } from '@/types/pricing';
@@ -29,7 +29,19 @@ import type { PricingPlan, ServiceRegistrationCreated } from '@/types/pricing';
 import styles from './pricing.module.css';
 import { SignupPaymentStep } from './signup-payment-step';
 
-type Stage = 'details' | 'google' | 'finish';
+type Stage = 'details' | 'finish';
+
+/** The email in a Google ID token, only to show which account was linked; the server verifies it. */
+function googleEmail(credential: string): string {
+  try {
+    const payload = credential.split('.')[1] ?? '';
+    const json = atob(payload.replace(/-/g, '+').replace(/_/g, '/'));
+    const email: unknown = (JSON.parse(json) as { email?: unknown }).email;
+    return typeof email === 'string' ? email : 'tài khoản Google';
+  } catch {
+    return 'tài khoản Google';
+  }
+}
 
 /** The dialog's steps, e.g. "1 Thông tin dòng họ → 2 Tài khoản Google → 3 Thanh toán". */
 function Steps({ labels, current }: { labels: readonly string[]; current: number }) {
@@ -56,12 +68,12 @@ function Steps({ labels, current }: { labels: readonly string[]; current: number
 }
 
 /**
- * The public sign-up form, the same three steps for every plan:
- * 1. the family's details;
- * 2. the Google account to become clan head, which may be skipped;
- * 3. payment: the VietQR transfer for a paid plan with online payment on, otherwise a thank-you
+ * The public sign-up form, the same two steps for every plan:
+ * 1. the family's details, with the Google account to become clan head (optional);
+ * 2. payment: the VietQR transfer for a paid plan with online payment on, otherwise a thank-you
  *    while the admin follows up.
- * On the plan the admin marked for Google self-service, linking Google opens the family at once.
+ * A paid plan's family is opened once the money arrives (see `SignupPaymentStep`); a free
+ * self-service plan opens it at once when Google is linked.
  */
 export function PlanRegistrationDialog({
   plan,
@@ -74,6 +86,8 @@ export function PlanRegistrationDialog({
   onClose: () => void;
 }) {
   const router = useRouter();
+  // Only a free self-service plan opens the family at once; a paid one waits for the money.
+  const instant = selfService && plan.price === 0;
   const showToast = useToast();
   const [stage, setStage] = useState<Stage>('details');
   const [details, setDetails] = useState(EMPTY_FAMILY_SIGNUP);
@@ -81,30 +95,37 @@ export function PlanRegistrationDialog({
   const [error, setError] = useState<string | null>(null);
   const [registered, setRegistered] = useState<ServiceRegistrationCreated | null>(null);
   const [opened, setOpened] = useState<GoogleSignupResult | null>(null);
+  // Linked in step 1 (optional); sent with the sign-up.
+  const [google, setGoogle] = useState<{ credential: string; email: string } | null>(null);
 
-  function next(event: FormEvent<HTMLFormElement>): void {
+  /** Validates step 1 and sends it, through Google when an account was linked. */
+  function submit(event: FormEvent<HTMLFormElement>): void {
     event.preventDefault();
     if (!details.deathAnniversary) {
       setError('Hãy chọn ngày giỗ họ.');
       return;
     }
-    setError(null);
-    setStage('google');
+    void run(() => (google ? withGoogle(google.credential) : register()));
   }
 
   /** Sends the sign-up, with the Google account when one was linked, and moves to payment. */
   async function register(credential?: string): Promise<void> {
+    const input = {
+      planId: plan.id,
+      familyName: details.name.trim(),
+      deathAnniversary: details.deathAnniversary,
+      ancestryOrigin: details.ancestryOrigin.trim() || undefined,
+      phone: phoneDigits(details.headPhone),
+      ambassadorCode: details.ambassadorCode || undefined,
+      googleCredential: credential,
+      // A paid plan's terms are ticked on the payment step.
+      agreed: plan.price === 0 ? details.agreed : undefined,
+    };
+    // Coming back from the payment step corrects the same sign-up instead of sending another.
     setRegistered(
-      await submitServiceRegistration({
-        planId: plan.id,
-        familyName: details.name.trim(),
-        deathAnniversary: details.deathAnniversary,
-        ancestryOrigin: details.ancestryOrigin.trim() || undefined,
-        phone: phoneDigits(details.headPhone),
-        ambassadorCode: details.ambassadorCode || undefined,
-        googleCredential: credential,
-        agreed: details.agreed,
-      }),
+      registered
+        ? await editServiceRegistration(registered.id, input)
+        : await submitServiceRegistration(input),
     );
     setStage('finish');
   }
@@ -122,7 +143,7 @@ export function PlanRegistrationDialog({
   }
 
   async function withGoogle(credential: string): Promise<void> {
-    if (!selfService) return register(credential);
+    if (!instant) return register(credential);
     // Self-service: an account that already has a family is simply signed in to it.
     const result = await loginWithGoogle(credential);
     if (result.status === 'signed-in') {
@@ -139,7 +160,7 @@ export function PlanRegistrationDialog({
     formatPlanPrice(plan.price) +
     (plan.price > 0 && plan.billingPeriod ? `/${plan.billingPeriod}` : '');
   const payment = registered?.payment ?? null;
-  const stepIndex = stage === 'details' ? 0 : stage === 'google' ? 1 : 2;
+  const stepIndex = stage === 'details' ? 0 : 1;
   const familyName = details.name.trim();
 
   return (
@@ -159,16 +180,12 @@ export function PlanRegistrationDialog({
       size={payment ? 'lg' : 'md'}
     >
       <Steps
-        labels={[
-          'Thông tin dòng họ',
-          'Tài khoản Google',
-          plan.price > 0 ? 'Thanh toán' : 'Hoàn tất',
-        ]}
+        labels={['Thông tin đăng ký', plan.price > 0 ? 'Thanh toán' : 'Hoàn tất']}
         current={stepIndex}
       />
       <div className={styles.formCard}>
         {stage === 'details' ? (
-          <form className={styles.scrollForm} onSubmit={next}>
+          <form className={styles.scrollForm} onSubmit={submit}>
             <h3 className={styles.formHeading}>
               <span className={styles.cloud} aria-hidden="true" />
               Nhập thông tin dòng họ
@@ -177,71 +194,55 @@ export function PlanRegistrationDialog({
               value={details}
               onChange={setDetails}
               idPrefix="plan-signup"
+              showConsent={plan.price === 0}
               inputClassName={styles.input}
+              disabled={busy}
             />
-            {error ? (
-              <p className={styles.formError} role="alert">
-                {error}
-              </p>
-            ) : null}
-            <button type="submit" className={styles.submit}>
-              Tiếp theo
-              <ArrowRight size={18} aria-hidden="true" />
-            </button>
-          </form>
-        ) : stage === 'google' ? (
-          <div className="grid gap-3.5">
-            <h3 className={styles.formHeading}>
-              <span className={styles.cloud} aria-hidden="true" />
-              Liên kết tài khoản Google
-            </h3>
-            <p className="rounded-xl border border-gold-500/30 bg-gold-50/70 px-4 py-3 text-sm leading-6 text-stone-700">
-              Tài khoản Google bạn chọn sẽ là tài khoản <strong>Trưởng họ</strong> của gia phả{' '}
-              <strong className="text-brand-900">{familyName}</strong>, dùng để đăng nhập sau này.
-              {selfService
-                ? ' Nếu tài khoản này đã có gia phả, bạn sẽ được đăng nhập vào gia phả đó.'
-                : ' Bạn có thể bỏ qua; chúng tôi sẽ gửi thông tin đăng nhập khi mở gia phả.'}
-            </p>
-            <div className="grid justify-items-center gap-2 py-1">
-              <GoogleSignInButton
-                text="continue_with"
-                disabled={busy}
-                onCredential={(credential) => void run(() => withGoogle(credential))}
-              />
-              {busy ? (
-                <p className="flex items-center gap-2 text-sm text-stone-500" role="status">
-                  <InlineLoader className="size-4" />
-                  Đang gửi đăng ký…
+            <div className="grid gap-2 rounded-xl border border-gold-500/30 bg-gold-50/60 px-4 py-3">
+              <p className="text-sm font-semibold text-brand-950">Liên kết Google cho Trưởng họ</p>
+              {google ? (
+                <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-emerald-800">
+                  <CheckCircle2 className="size-4 shrink-0" aria-hidden="true" />
+                  <span className="min-w-0 break-all font-semibold">{google.email}</span>
+                  <button
+                    type="button"
+                    className="text-xs font-semibold text-stone-500 underline underline-offset-2"
+                    disabled={busy}
+                    onClick={() => setGoogle(null)}
+                  >
+                    Bỏ liên kết
+                  </button>
                 </p>
-              ) : null}
+              ) : (
+                <>
+                  <p className="text-xs leading-5 text-stone-600">
+                    {instant
+                      ? 'Liên kết để mở gia phả ngay và đăng nhập bằng Google. Nếu tài khoản đã có gia phả, bạn sẽ được đăng nhập vào gia phả đó.'
+                      : 'Trưởng họ sẽ đăng nhập bằng tài khoản này. Bỏ qua thì chúng tôi cấp tài khoản và mật khẩu khi mở gia phả.'}
+                  </p>
+                  <div className="flex justify-center">
+                    <GoogleSignInButton
+                      text="continue_with"
+                      disabled={busy}
+                      onCredential={(credential) =>
+                        setGoogle({ credential, email: googleEmail(credential) })
+                      }
+                    />
+                  </div>
+                </>
+              )}
             </div>
             {error ? (
               <p className={styles.formError} role="alert">
                 {error}
               </p>
             ) : null}
-            <button
-              type="button"
-              className={styles.submit}
-              disabled={busy}
-              onClick={() => void run(() => register())}
-            >
-              Bỏ qua
-              <ArrowRight size={18} aria-hidden="true" />
+            <button type="submit" className={styles.submit} disabled={busy}>
+              {busy ? <InlineLoader className="size-4" /> : null}
+              {plan.price > 0 ? 'Tiếp tục thanh toán' : 'Gửi đăng ký'}
+              {busy ? null : <ArrowRight size={18} aria-hidden="true" />}
             </button>
-            <button
-              type="button"
-              className={styles.later}
-              disabled={busy}
-              onClick={() => {
-                setError(null);
-                setStage('details');
-              }}
-            >
-              <ArrowLeft size={14} className="mr-1 inline" aria-hidden="true" />
-              Sửa thông tin dòng họ
-            </button>
-          </div>
+          </form>
         ) : opened ? (
           <FamilySignupCreated
             created={opened}
@@ -257,6 +258,10 @@ export function PlanRegistrationDialog({
             name={familyName || 'bạn'}
             phone={details.headPhone}
             onClose={onClose}
+            onBack={() => {
+              setError(null);
+              setStage('details');
+            }}
           />
         ) : (
           <div className={styles.thanks} role="status">

@@ -59,12 +59,15 @@ export function FamilySignupFields({
   idPrefix,
   inputClassName,
   disabled = false,
+  showConsent = true,
 }: {
   value: FamilySignupDetails;
   onChange: (next: FamilySignupDetails) => void;
   idPrefix: string;
   inputClassName?: string;
   disabled?: boolean;
+  /** False when the terms are agreed later, on the payment step. */
+  showConsent?: boolean;
 }) {
   function set<K extends keyof FamilySignupDetails>(key: K, next: FamilySignupDetails[K]): void {
     onChange({ ...value, [key]: next });
@@ -74,7 +77,7 @@ export function FamilySignupFields({
       <Field
         id={`${idPrefix}-family-name`}
         name="name"
-        label="Tên dòng họ"
+        label="Tên dòng họ *"
         icon={<Users />}
         className={inputClassName}
         placeholder="Họ Nguyễn"
@@ -87,6 +90,7 @@ export function FamilySignupFields({
       />
       <DeathAnniversaryPicker
         id={`${idPrefix}-death-anniversary`}
+        label="Ngày giỗ họ *"
         value={value.deathAnniversary}
         onChange={(next) => set('deathAnniversary', next)}
         disabled={disabled}
@@ -95,7 +99,7 @@ export function FamilySignupFields({
       <Field
         id={`${idPrefix}-ancestry-origin`}
         name="ancestryOrigin"
-        label="Quê quán, nguồn gốc (không bắt buộc)"
+        label="Quê quán, nguồn gốc"
         icon={<MapPin />}
         className={inputClassName}
         placeholder="Thanh Lộc, Can Lộc, Hà Tĩnh"
@@ -107,7 +111,7 @@ export function FamilySignupFields({
       <Field
         id={`${idPrefix}-head-phone`}
         name="headPhone"
-        label="Số điện thoại Trưởng họ"
+        label="Số điện thoại Trưởng họ *"
         icon={<Phone />}
         className={inputClassName}
         type="tel"
@@ -124,31 +128,39 @@ export function FamilySignupFields({
       />
       <AmbassadorCodeField
         id={`${idPrefix}-ambassador-code`}
+        label="Mã đại sứ"
         className={inputClassName}
         value={value.ambassadorCode}
         onChange={(next) => set('ambassadorCode', next)}
       />
-      <label className="flex items-start gap-2 text-sm leading-6 text-stone-700">
-        <input
-          type="checkbox"
-          className="mt-1 size-4 accent-brand-700"
-          checked={value.agreed}
-          onChange={(event) => set('agreed', event.target.checked)}
-          disabled={disabled}
-          required
-        />
-        <span>
-          Tôi đồng ý với{' '}
-          <a href={SITE_POLICY_LINKS.terms} target="_blank" rel="noopener" className={linkClass}>
-            quy định sử dụng
-          </a>{' '}
-          và{' '}
-          <a href={SITE_POLICY_LINKS.privacy} target="_blank" rel="noopener" className={linkClass}>
-            chính sách bảo mật
-          </a>
-          .
-        </span>
-      </label>
+      {showConsent ? (
+        <label className="flex items-start gap-2 text-sm leading-6 text-stone-700">
+          <input
+            type="checkbox"
+            className="mt-1 size-4 accent-brand-700"
+            checked={value.agreed}
+            onChange={(event) => set('agreed', event.target.checked)}
+            disabled={disabled}
+            required
+          />
+          <span>
+            Tôi đồng ý với{' '}
+            <a href={SITE_POLICY_LINKS.terms} target="_blank" rel="noopener" className={linkClass}>
+              quy định sử dụng
+            </a>{' '}
+            và{' '}
+            <a
+              href={SITE_POLICY_LINKS.privacy}
+              target="_blank"
+              rel="noopener"
+              className={linkClass}
+            >
+              chính sách bảo mật
+            </a>
+            .
+          </span>
+        </label>
+      ) : null}
     </>
   );
 }

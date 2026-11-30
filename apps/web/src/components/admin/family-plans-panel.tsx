@@ -172,7 +172,8 @@ function ClanHeadContactDialog({
           autoComplete="off"
         />
         <p className="text-xs leading-5 text-stone-500">
-          Dùng đúng email tài khoản Google của Trưởng họ để họ đăng nhập bằng Google vào gia phả này.
+          Dùng đúng email tài khoản Google của Trưởng họ để họ đăng nhập bằng Google vào gia phả
+          này.
           {emailChanged && family.clanHead?.googleLinked
             ? ' Đổi email sẽ gỡ liên kết Google hiện có; lần đăng nhập Google tới bằng email mới sẽ tự liên kết lại.'
             : ''}
@@ -302,7 +303,8 @@ type OpenDialog =
   | { kind: 'plan'; slug: string }
   | { kind: 'credential'; slug: string; credential: ClanHeadCredential };
 
-const HEAD_CELL = 'px-3 py-2.5 text-left text-xs font-semibold uppercase tracking-wide text-gold-800';
+const HEAD_CELL =
+  'px-3 py-2.5 text-left text-xs font-semibold uppercase tracking-wide text-gold-800';
 const CELL = 'px-3 py-3 align-top';
 
 export function FamilyPlansPanel({
