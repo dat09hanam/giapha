@@ -21,6 +21,14 @@ export class SignupService {
     @Inject(AdminNotifyService) private readonly notifier: AdminNotifyService,
   ) {}
 
+  /** Whether no account uses this Google account, or its email, yet. */
+  async isGoogleAvailable(identity: GoogleIdentity): Promise<boolean> {
+    const taken = await this.prisma.user.count({
+      where: { OR: [{ googleSub: identity.sub }, { email: identity.email }] },
+    });
+    return taken === 0;
+  }
+
   /**
    * Opens a family on a free plan, with the Google account as its clan head, and signs them in:
    * the plan chosen in the price list, or else the one the admin marked for Google sign-up.
@@ -32,10 +40,7 @@ export class SignupService {
     if (!input.agreed) {
       throw new BadRequestException('Bạn cần đồng ý với quy định sử dụng để đăng ký.');
     }
-    const existing = await this.prisma.user.count({
-      where: { OR: [{ googleSub: identity.sub }, { email: identity.email }] },
-    });
-    if (existing) {
+    if (!(await this.isGoogleAvailable(identity))) {
       throw new ConflictException(
         'Tài khoản Google này đã có tài khoản Gia Phả. Hãy đăng nhập bằng Google.',
       );

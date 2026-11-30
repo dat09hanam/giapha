@@ -13,10 +13,9 @@ import {
 import { GoogleSignInButton } from '@/components/auth/google-sign-in-button';
 import { InlineLoader } from '@/components/ui/heritage-loader';
 import { ScrollDialog } from '@/components/ui/scroll-dialog';
-import { useToast } from '@/components/ui/toast';
 import { getApiErrorMessage } from '@/lib/api-error';
 import {
-  loginWithGoogle,
+  checkGoogleAccount,
   profileDestination,
   signUpWithGoogle,
   type GoogleSignupResult,
@@ -31,19 +30,7 @@ import { SignupPaymentStep } from './signup-payment-step';
 
 type Stage = 'details' | 'finish';
 
-/** The email in a Google ID token, only to show which account was linked; the server verifies it. */
-function googleEmail(credential: string): string {
-  try {
-    const payload = credential.split('.')[1] ?? '';
-    const json = atob(payload.replace(/-/g, '+').replace(/_/g, '/'));
-    const email: unknown = (JSON.parse(json) as { email?: unknown }).email;
-    return typeof email === 'string' ? email : 'tài khoản Google';
-  } catch {
-    return 'tài khoản Google';
-  }
-}
-
-/** The dialog's steps, e.g. "1 Thông tin dòng họ → 2 Tài khoản Google → 3 Thanh toán". */
+/** The dialog's steps, e.g. "1 Thông tin đăng ký → 2 Thanh toán". */
 function Steps({ labels, current }: { labels: readonly string[]; current: number }) {
   return (
     <ol className={styles.steps} aria-label="Các bước đăng ký">
@@ -84,7 +71,6 @@ export function PlanRegistrationDialog({
 }) {
   const router = useRouter();
   const free = plan.price === 0;
-  const showToast = useToast();
   const [stage, setStage] = useState<Stage>('details');
   const [details, setDetails] = useState(EMPTY_FAMILY_SIGNUP);
   const [busy, setBusy] = useState(false);
@@ -129,28 +115,36 @@ export function PlanRegistrationDialog({
     setStage('finish');
   }
 
-  async function run(task: () => Promise<void>): Promise<void> {
+  async function run(task: () => Promise<void>, action = 'gửi đăng ký'): Promise<void> {
     setBusy(true);
     setError(null);
     try {
       await task();
     } catch (caught: unknown) {
-      setError(getApiErrorMessage(caught, 'gửi đăng ký'));
+      setError(getApiErrorMessage(caught, action));
     } finally {
       setBusy(false);
     }
   }
 
-  async function withGoogle(credential: string): Promise<void> {
-    if (!free) return register(credential);
-    // A free plan opens at once; an account that already has a family is signed in to it.
-    const result = await loginWithGoogle(credential);
-    if (result.status === 'signed-in') {
-      showToast({ kind: 'success', message: 'Tài khoản Google này đã có gia phả. Đã đăng nhập.' });
-      router.replace(profileDestination(result.profile));
-      router.refresh();
+  /**
+   * Links the Google account only when no account in the system uses it yet; one that does is
+   * refused right here, before anything is sent or opened.
+   */
+  async function linkGoogle(credential: string): Promise<void> {
+    const account = await checkGoogleAccount(credential);
+    if (!account.available) {
+      setError(
+        `Tài khoản Google ${account.email} đã có trong hệ thống. Hãy chọn tài khoản Google khác.`,
+      );
       return;
     }
+    setGoogle({ credential, email: account.email });
+  }
+
+  async function withGoogle(credential: string): Promise<void> {
+    if (!free) return register(credential);
+    // A free plan opens at once with the Google account checked when it was linked.
     setOpened(
       await signUpWithGoogle({ ...toGoogleSignupInput(credential, details), planId: plan.id }),
     );
@@ -220,7 +214,7 @@ export function PlanRegistrationDialog({
                 <>
                   <p className="text-xs leading-5 text-stone-600">
                     {free
-                      ? 'Gói miễn phí đăng ký bằng tài khoản Google: gia phả được mở ngay và Trưởng họ đăng nhập bằng tài khoản này. Nếu tài khoản đã có gia phả, bạn sẽ được đăng nhập vào gia phả đó.'
+                      ? 'Gói miễn phí đăng ký bằng tài khoản Google: gia phả được mở ngay và Trưởng họ đăng nhập bằng tài khoản này. Mỗi tài khoản Google chỉ dùng cho một gia phả.'
                       : 'Trưởng họ sẽ đăng nhập bằng tài khoản này. Bỏ qua thì chúng tôi cấp tài khoản và mật khẩu khi mở gia phả.'}
                   </p>
                   <div className="flex justify-center">
@@ -228,7 +222,7 @@ export function PlanRegistrationDialog({
                       text="continue_with"
                       disabled={busy}
                       onCredential={(credential) =>
-                        setGoogle({ credential, email: googleEmail(credential) })
+                        void run(() => linkGoogle(credential), 'kiểm tra tài khoản Google')
                       }
                     />
                   </div>

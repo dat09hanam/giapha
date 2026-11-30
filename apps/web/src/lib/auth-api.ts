@@ -165,6 +165,23 @@ export function loginWithGoogle(credential: string): Promise<GoogleLoginResult> 
   );
 }
 
+/** Whether a Google account may still become a new family's clan head, with its verified email. */
+export type GoogleAccountCheck = { available: boolean; email: string };
+
+/** Asked when the sign-up form links a Google account, so one already in use is refused at once. */
+export function checkGoogleAccount(credential: string): Promise<GoogleAccountCheck> {
+  return apiFetch<GoogleAccountCheck>(
+    `${API_URL}/auth/google/check`,
+    {
+      method: 'POST',
+      headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ credential }),
+      cache: 'no-store',
+    },
+    'kiểm tra tài khoản Google',
+  );
+}
+
 /** Links the signed-in account to the Google account that just verified in the browser. */
 export function linkGoogleAccount(credential: string): Promise<AuthProfile> {
   return apiFetch<AuthProfile>(
