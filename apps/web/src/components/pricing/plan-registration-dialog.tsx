@@ -1,65 +1,67 @@
 'use client';
 
-import { ArrowRight, Check, CheckCircle2, Mail, Phone, UserRound } from 'lucide-react';
-import { useState, type FormEvent, type ReactNode } from 'react';
+import { ArrowLeft, ArrowRight, Check, CheckCircle2 } from 'lucide-react';
+import { useRouter } from 'next/navigation';
+import { useState, type FormEvent } from 'react';
 
-import { AmbassadorCodeField } from '@/components/ambassador/ambassador-code-field';
-import { Field } from '@/components/auth/form-fields';
+import {
+  EMPTY_FAMILY_SIGNUP,
+  FamilySignupCreated,
+  FamilySignupFields,
+  toGoogleSignupInput,
+} from '@/components/auth/family-signup-fields';
+import { GoogleSignInButton } from '@/components/auth/google-sign-in-button';
 import { InlineLoader } from '@/components/ui/heritage-loader';
 import { ScrollDialog } from '@/components/ui/scroll-dialog';
+import { useToast } from '@/components/ui/toast';
 import { getApiErrorMessage } from '@/lib/api-error';
+import {
+  loginWithGoogle,
+  profileDestination,
+  signUpWithGoogle,
+  type GoogleSignupResult,
+} from '@/lib/auth-api';
 import { submitServiceRegistration } from '@/lib/pricing-api';
 import { formatPlanPrice } from '@/lib/pricing-plans';
-import { formatPhone, phoneDigits } from '@/lib/phone';
-import { SITE_POLICY_LINKS } from '@/lib/site-contact';
+import { phoneDigits } from '@/lib/phone';
 import type { PricingPlan, ServiceRegistrationCreated } from '@/types/pricing';
 
-import { EMPTY_FAMILY_SIGNUP } from '@/components/auth/family-signup-fields';
-
-import { FreeSignupSteps, type FreeSignupStage } from './free-signup-steps';
 import styles from './pricing.module.css';
 import { SignupPaymentStep } from './signup-payment-step';
 
-function PolicyLink({ href, children }: { href: string; children: ReactNode }) {
-  if (href === '#' || href === '') return <span className={styles.policy}>{children}</span>;
-  return (
-    <a className={styles.policy} href={href} target="_blank" rel="noopener noreferrer">
-      {children}
-    </a>
-  );
-}
+type Stage = 'details' | 'google' | 'finish';
 
-/** The dialog's two steps, e.g. "1 Thông tin đăng ký → 2 Thanh toán"; `current` is 0 or 1. */
-function Steps({ labels, current }: { labels: readonly [string, string]; current: 0 | 1 }) {
-  const steps = labels.map((label, index) => ({
-    label,
-    state: index < current ? 'done' : index === current ? 'current' : 'next',
-  }));
+/** The dialog's steps, e.g. "1 Thông tin dòng họ → 2 Tài khoản Google → 3 Thanh toán". */
+function Steps({ labels, current }: { labels: readonly string[]; current: number }) {
   return (
     <ol className={styles.steps} aria-label="Các bước đăng ký">
-      {steps.map((step, index) => (
-        <li
-          key={step.label}
-          className={styles.step}
-          data-state={step.state}
-          aria-current={step.state === 'current' ? 'step' : undefined}
-        >
-          <span className={styles.stepNumber} aria-hidden="true">
-            {step.state === 'done' ? <Check size={14} strokeWidth={2.6} /> : index + 1}
-          </span>
-          <span className="truncate">{step.label}</span>
-        </li>
-      ))}
+      {labels.map((label, index) => {
+        const state = index < current ? 'done' : index === current ? 'current' : 'next';
+        return (
+          <li
+            key={label}
+            className={styles.step}
+            data-state={state}
+            aria-current={state === 'current' ? 'step' : undefined}
+          >
+            <span className={styles.stepNumber} aria-hidden="true">
+              {state === 'done' ? <Check size={14} strokeWidth={2.6} /> : index + 1}
+            </span>
+            <span className="truncate">{label}</span>
+          </li>
+        );
+      })}
     </ol>
   );
 }
 
 /**
- * The public sign-up form, opened by choosing any plan. Step 1 sends the visitor's details (the
- * admin is told at once); for a paid plan with online payment on, step 2 shows the VietQR transfer
- * and follows it until SePay reports the money. Otherwise, or when the visitor pays later, the admin
- * follows up by phone. The self-service plan instead takes the family's details, then signs up
- * with Google and opens the family at once (see `FreeSignupSteps`).
+ * The public sign-up form, the same three steps for every plan:
+ * 1. the family's details;
+ * 2. the Google account to become clan head, which may be skipped;
+ * 3. payment: the VietQR transfer for a paid plan with online payment on, otherwise a thank-you
+ *    while the admin follows up.
+ * On the plan the admin marked for Google self-service, linking Google opens the family at once.
  */
 export function PlanRegistrationDialog({
   plan,
@@ -71,47 +73,74 @@ export function PlanRegistrationDialog({
   selfService?: boolean;
   onClose: () => void;
 }) {
-  const [freeStage, setFreeStage] = useState<FreeSignupStage>('details');
-  const [freeDetails, setFreeDetails] = useState(EMPTY_FAMILY_SIGNUP);
-  const [freeBusy, setFreeBusy] = useState(false);
-  const [fullName, setFullName] = useState('');
-  const [email, setEmail] = useState('');
-  const [phone, setPhone] = useState('');
-  const [ambassadorCode, setAmbassadorCode] = useState('');
-  const [agreed, setAgreed] = useState(false);
-  const [sending, setSending] = useState(false);
+  const router = useRouter();
+  const showToast = useToast();
+  const [stage, setStage] = useState<Stage>('details');
+  const [details, setDetails] = useState(EMPTY_FAMILY_SIGNUP);
+  const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [created, setCreated] = useState<ServiceRegistrationCreated | null>(null);
+  const [registered, setRegistered] = useState<ServiceRegistrationCreated | null>(null);
+  const [opened, setOpened] = useState<GoogleSignupResult | null>(null);
 
-  async function submit(event: FormEvent<HTMLFormElement>): Promise<void> {
+  function next(event: FormEvent<HTMLFormElement>): void {
     event.preventDefault();
+    if (!details.deathAnniversary) {
+      setError('Hãy chọn ngày giỗ họ.');
+      return;
+    }
     setError(null);
-    setSending(true);
+    setStage('google');
+  }
+
+  /** Sends the sign-up, with the Google account when one was linked, and moves to payment. */
+  async function register(credential?: string): Promise<void> {
+    setRegistered(
+      await submitServiceRegistration({
+        planId: plan.id,
+        familyName: details.name.trim(),
+        deathAnniversary: details.deathAnniversary,
+        ancestryOrigin: details.ancestryOrigin.trim() || undefined,
+        phone: phoneDigits(details.headPhone),
+        ambassadorCode: details.ambassadorCode || undefined,
+        googleCredential: credential,
+        agreed: details.agreed,
+      }),
+    );
+    setStage('finish');
+  }
+
+  async function run(task: () => Promise<void>): Promise<void> {
+    setBusy(true);
+    setError(null);
     try {
-      setCreated(
-        await submitServiceRegistration({
-          planId: plan.id,
-          fullName,
-          email: email.trim() || undefined,
-          phone: phoneDigits(phone),
-          ambassadorCode: ambassadorCode || undefined,
-          agreed,
-        }),
-      );
+      await task();
     } catch (caught: unknown) {
       setError(getApiErrorMessage(caught, 'gửi đăng ký'));
     } finally {
-      setSending(false);
+      setBusy(false);
     }
+  }
+
+  async function withGoogle(credential: string): Promise<void> {
+    if (!selfService) return register(credential);
+    // Self-service: an account that already has a family is simply signed in to it.
+    const result = await loginWithGoogle(credential);
+    if (result.status === 'signed-in') {
+      showToast({ kind: 'success', message: 'Tài khoản Google này đã có gia phả. Đã đăng nhập.' });
+      router.replace(profileDestination(result.profile));
+      router.refresh();
+      return;
+    }
+    setOpened(await signUpWithGoogle(toGoogleSignupInput(credential, details)));
+    setStage('finish');
   }
 
   const price =
     formatPlanPrice(plan.price) +
     (plan.price > 0 && plan.billingPeriod ? `/${plan.billingPeriod}` : '');
-  const payment = created?.payment ?? null;
-  // The steps are shown while a payment step may follow: a paid plan, before the answer says
-  // otherwise (online payment off), and during the payment itself.
-  const showSteps = plan.price > 0 && (created === null || payment !== null);
+  const payment = registered?.payment ?? null;
+  const stepIndex = stage === 'details' ? 0 : stage === 'google' ? 1 : 2;
+  const familyName = details.name.trim();
 
   return (
     <ScrollDialog
@@ -126,129 +155,121 @@ export function PlanRegistrationDialog({
         </>
       }
       onClose={onClose}
-      busy={sending || freeBusy}
+      busy={busy}
       size={payment ? 'lg' : 'md'}
     >
-      {selfService ? (
-        freeStage === 'done' ? null : (
-          <Steps
-            labels={['Thông tin dòng họ', 'Đăng ký bằng Google']}
-            current={freeStage === 'google' ? 1 : 0}
-          />
-        )
-      ) : showSteps ? (
-        <Steps labels={['Thông tin đăng ký', 'Thanh toán']} current={payment ? 1 : 0} />
-      ) : null}
+      <Steps
+        labels={[
+          'Thông tin dòng họ',
+          'Tài khoản Google',
+          plan.price > 0 ? 'Thanh toán' : 'Hoàn tất',
+        ]}
+        current={stepIndex}
+      />
       <div className={styles.formCard}>
-        {selfService ? (
-          <FreeSignupSteps
-            stage={freeStage}
-            onStage={setFreeStage}
-            details={freeDetails}
-            onDetails={setFreeDetails}
-            onBusy={setFreeBusy}
-          />
-        ) : created && payment ? (
-          <SignupPaymentStep
-            registrationId={created.id}
-            initial={payment}
-            name={fullName.trim() || 'bạn'}
-            phone={phone}
-            onClose={onClose}
-          />
-        ) : created ? (
-          <div className={styles.thanks} role="status">
-            <CheckCircle2 size={44} strokeWidth={1.6} aria-hidden="true" />
-            <h3>Đã gửi đăng ký</h3>
-            <p>
-              Cảm ơn {fullName.trim() || 'bạn'}. Chúng tôi sẽ liên hệ qua số điện thoại hoặc email
-              bạn để lại trong thời gian sớm nhất.
-            </p>
-            <button type="button" className={styles.submit} onClick={onClose}>
-              Đóng
-            </button>
-          </div>
-        ) : (
-          <form className={styles.scrollForm} onSubmit={(event) => void submit(event)}>
+        {stage === 'details' ? (
+          <form className={styles.scrollForm} onSubmit={next}>
             <h3 className={styles.formHeading}>
               <span className={styles.cloud} aria-hidden="true" />
-              Nhập thông tin đăng ký - Chúng tôi sẽ chủ động liên hệ với bạn
+              Nhập thông tin dòng họ
             </h3>
-            <Field
-              id="signup-name"
-              label="Họ và tên *"
-              icon={<UserRound />}
-              className={styles.input}
-              value={fullName}
-              autoComplete="name"
-              minLength={2}
-              maxLength={100}
-              required
-              placeholder="Nhập họ và tên của bạn"
-              onChange={(event) => setFullName(event.currentTarget.value)}
+            <FamilySignupFields
+              value={details}
+              onChange={setDetails}
+              idPrefix="plan-signup"
+              inputClassName={styles.input}
             />
-            <Field
-              id="signup-email"
-              label="Email"
-              icon={<Mail />}
-              className={styles.input}
-              type="email"
-              value={email}
-              autoComplete="email"
-              maxLength={191}
-              placeholder="Nhập địa chỉ email của bạn (không bắt buộc)"
-              onChange={(event) => setEmail(event.currentTarget.value)}
-            />
-            <Field
-              id="signup-phone"
-              label="Số điện thoại *"
-              icon={<Phone />}
-              className={styles.input}
-              type="tel"
-              inputMode="numeric"
-              value={phone}
-              autoComplete="tel"
-              pattern="0\d{3}\.\d{3}\.\d{3}"
-              title="Số điện thoại gồm 10 chữ số, bắt đầu bằng 0."
-              maxLength={12}
-              required
-              placeholder="Nhập số điện thoại của bạn"
-              onChange={(event) => setPhone(formatPhone(event.currentTarget.value))}
-            />
-            <AmbassadorCodeField
-              id="signup-ambassador-code"
-              className={styles.input}
-              value={ambassadorCode}
-              onChange={setAmbassadorCode}
-            />
-            <div className="grid gap-1.5" data-field="">
-              <label className={styles.consent}>
-                <input
-                  type="checkbox"
-                  checked={agreed}
-                  required
-                  onChange={(event) => setAgreed(event.currentTarget.checked)}
-                />
-                <span>
-                  Tôi đồng ý với{' '}
-                  <PolicyLink href={SITE_POLICY_LINKS.privacy}>Chính sách bảo mật</PolicyLink> và{' '}
-                  <PolicyLink href={SITE_POLICY_LINKS.terms}>Quy định sử dụng dịch vụ</PolicyLink>
-                </span>
-              </label>
-              <span className={styles.consentError} data-field-error="" aria-live="polite" />
+            {error ? (
+              <p className={styles.formError} role="alert">
+                {error}
+              </p>
+            ) : null}
+            <button type="submit" className={styles.submit}>
+              Tiếp theo
+              <ArrowRight size={18} aria-hidden="true" />
+            </button>
+          </form>
+        ) : stage === 'google' ? (
+          <div className="grid gap-3.5">
+            <h3 className={styles.formHeading}>
+              <span className={styles.cloud} aria-hidden="true" />
+              Liên kết tài khoản Google
+            </h3>
+            <p className="rounded-xl border border-gold-500/30 bg-gold-50/70 px-4 py-3 text-sm leading-6 text-stone-700">
+              Tài khoản Google bạn chọn sẽ là tài khoản <strong>Trưởng họ</strong> của gia phả{' '}
+              <strong className="text-brand-900">{familyName}</strong>, dùng để đăng nhập sau này.
+              {selfService
+                ? ' Nếu tài khoản này đã có gia phả, bạn sẽ được đăng nhập vào gia phả đó.'
+                : ' Bạn có thể bỏ qua; chúng tôi sẽ gửi thông tin đăng nhập khi mở gia phả.'}
+            </p>
+            <div className="grid justify-items-center gap-2 py-1">
+              <GoogleSignInButton
+                text="continue_with"
+                disabled={busy}
+                onCredential={(credential) => void run(() => withGoogle(credential))}
+              />
+              {busy ? (
+                <p className="flex items-center gap-2 text-sm text-stone-500" role="status">
+                  <InlineLoader className="size-4" />
+                  Đang gửi đăng ký…
+                </p>
+              ) : null}
             </div>
             {error ? (
               <p className={styles.formError} role="alert">
                 {error}
               </p>
             ) : null}
-            <button type="submit" className={styles.submit} disabled={sending}>
-              {sending ? <InlineLoader className="size-4" /> : null}
-              {/* A paid plan goes on to the payment step; a free one is simply sent. */}
-              {showSteps ? 'Tiếp theo' : 'Gửi thông tin'}
-              {sending ? null : <ArrowRight size={18} aria-hidden="true" />}
+            <button
+              type="button"
+              className={styles.submit}
+              disabled={busy}
+              onClick={() => void run(() => register())}
+            >
+              Bỏ qua
+              <ArrowRight size={18} aria-hidden="true" />
             </button>
-          </form>
+            <button
+              type="button"
+              className={styles.later}
+              disabled={busy}
+              onClick={() => {
+                setError(null);
+                setStage('details');
+              }}
+            >
+              <ArrowLeft size={14} className="mr-1 inline" aria-hidden="true" />
+              Sửa thông tin dòng họ
+            </button>
+          </div>
+        ) : opened ? (
+          <FamilySignupCreated
+            created={opened}
+            onEnter={() => {
+              router.replace(profileDestination(opened.profile));
+              router.refresh();
+            }}
+          />
+        ) : registered && payment ? (
+          <SignupPaymentStep
+            registrationId={registered.id}
+            initial={payment}
+            name={familyName || 'bạn'}
+            phone={details.headPhone}
+            onClose={onClose}
+          />
+        ) : (
+          <div className={styles.thanks} role="status">
+            <CheckCircle2 size={44} strokeWidth={1.6} aria-hidden="true" />
+            <h3>Đã gửi đăng ký</h3>
+            <p>
+              Cảm ơn {familyName || 'bạn'}. Chúng tôi sẽ liên hệ qua số điện thoại Trưởng họ trong
+              thời gian sớm nhất để mở gia phả.
+            </p>
+            <button type="button" className={styles.submit} onClick={onClose}>
+              Đóng
+            </button>
+          </div>
         )}
       </div>
     </ScrollDialog>

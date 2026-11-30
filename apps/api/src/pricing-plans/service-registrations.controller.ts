@@ -13,6 +13,7 @@ import {
   UseGuards,
 } from '@nestjs/common';
 
+import { GoogleIdTokenVerifier } from '../auth/google-id-token.js';
 import { AuthThrottleGuard } from '../common/auth/auth-throttle.guard.js';
 import { PlatformAdminGuard } from '../common/auth/platform-admin.guard.js';
 import { SessionAuthGuard } from '../common/auth/session-auth.guard.js';
@@ -34,13 +35,16 @@ export class ServiceRegistrationsController {
     @Inject(ServiceRegistrationsService)
     private readonly registrations: ServiceRegistrationsService,
     @Inject(PlanPaymentService) private readonly payments: PlanPaymentService,
+    @Inject(GoogleIdTokenVerifier) private readonly google: GoogleIdTokenVerifier,
   ) {}
 
   /** Public sign-up form; answers with the transfer to make when the plan can be paid online. */
   @Post()
   @UseGuards(AuthThrottleGuard)
-  create(@Body() input: CreateServiceRegistrationDto): Promise<ServiceRegistrationCreated> {
-    return this.registrations.create(input);
+  async create(@Body() input: CreateServiceRegistrationDto): Promise<ServiceRegistrationCreated> {
+    // Step 2's Google account is verified here, so only a real one is kept as the clan head.
+    const google = input.googleCredential ? await this.google.verify(input.googleCredential) : null;
+    return this.registrations.create(input, google);
   }
 
   /**

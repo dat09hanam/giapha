@@ -20,10 +20,34 @@ export class CreateServiceRegistrationDto {
   @IsUUID()
   planId!: string;
 
+  /** Who to contact; defaults to the Google name, then the family name. */
+  @IsOptional()
   @IsString()
   @MinLength(2, { message: 'Họ và tên cần ít nhất 2 ký tự.' })
   @MaxLength(100)
-  fullName!: string;
+  fullName?: string;
+
+  @IsOptional()
+  @IsString()
+  @MinLength(2, { message: 'Tên dòng họ cần ít nhất 2 ký tự.' })
+  @MaxLength(100)
+  familyName?: string;
+
+  @IsOptional()
+  @IsString()
+  @Matches(/^\d{2}\/\d{2}$/, { message: 'Ngày giỗ họ phải có định dạng DD/MM.' })
+  deathAnniversary?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(255)
+  ancestryOrigin?: string;
+
+  /** A Google ID token from step 2; omitted when the visitor skipped linking Google. */
+  @IsOptional()
+  @IsString()
+  @MaxLength(4096)
+  googleCredential?: string;
 
   @IsOptional()
   @IsEmail({}, { message: 'Email không hợp lệ.' })

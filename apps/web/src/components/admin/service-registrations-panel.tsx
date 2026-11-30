@@ -212,7 +212,7 @@ export function ServiceRegistrationsPanel({ initial }: { initial: ServiceRegistr
         (filter === 'ALL' || entry.status === filter) &&
         (!needle ||
           plain(
-            `${entry.fullName} ${entry.email ?? ''} ${entry.phone} ${displayPhone(entry.phone)} ${entry.planName} ${entry.ambassadorCode ?? ''} ${entry.family?.name ?? ''}`,
+            `${entry.fullName} ${entry.email ?? ''} ${entry.phone} ${displayPhone(entry.phone)} ${entry.planName} ${entry.ambassadorCode ?? ''} ${entry.family?.name ?? ''} ${entry.familyName ?? ''}`,
           ).includes(needle)),
     );
   }, [registrations, filter, query]);
@@ -371,6 +371,21 @@ export function ServiceRegistrationsPanel({ initial }: { initial: ServiceRegistr
                         </span>
                         <UnreadTag seenAt={entry.seenAt} />
                       </p>
+                      {entry.familyName ? (
+                        <p
+                          className="truncate text-sm text-wood-800"
+                          title={entry.ancestryOrigin ?? undefined}
+                        >
+                          Dòng họ <strong>{entry.familyName}</strong>
+                          {entry.deathAnniversary ? ` · giỗ ${entry.deathAnniversary}` : ''}
+                          {entry.ancestryOrigin ? ` · ${entry.ancestryOrigin}` : ''}
+                        </p>
+                      ) : null}
+                      {entry.googleEmail ? (
+                        <p className="truncate text-xs text-emerald-700">
+                          Google Trưởng họ: {entry.googleEmail}
+                        </p>
+                      ) : null}
                       <p className="text-xs text-stone-500">
                         Gửi lúc {DATE_TIME.format(new Date(entry.createdAt))}
                       </p>

@@ -97,6 +97,12 @@ export type ServiceRegistration = {
   phone: string;
   /** Ambassador code the visitor entered, to carry over when opening the family. */
   ambassadorCode: string | null;
+  /** The family to open as typed in the form; null for older sign-ups and plan changes. */
+  familyName: string | null;
+  deathAnniversary: string | null;
+  ancestryOrigin: string | null;
+  /** The verified Google account to make clan head; null when the visitor skipped it. */
+  googleEmail: string | null;
   status: ServiceRegistrationStatus;
   adminNote: string | null;
   /** Null until an admin opened the list after this registration arrived. */
@@ -121,7 +127,14 @@ export type ServiceRegistrationCreated = { id: string; payment: PlanPayment | nu
 
 export type ServiceRegistrationInput = {
   planId: string;
-  fullName: string;
+  /** Defaults on the server to the Google name, then the family name. */
+  fullName?: string;
+  familyName?: string;
+  /** `DD/MM`. */
+  deathAnniversary?: string;
+  ancestryOrigin?: string;
+  /** Google ID token from step 2; omitted when the visitor skipped it. */
+  googleCredential?: string;
   email?: string;
   phone: string;
   ambassadorCode?: string;

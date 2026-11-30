@@ -10,6 +10,7 @@ import { PlanPaymentStatus, Prisma, ServiceRegistrationStatus } from '@prisma/cl
 import { AdminNotifyService } from '../admin-notify/admin-notify.service.js';
 import { findActiveAmbassadorId, normalizeAmbassadorCode } from '../ambassadors/ambassador-code.js';
 import { PrismaService } from '../database/prisma.service.js';
+import type { GoogleIdentity } from '../auth/google-id-token.js';
 import { FamiliesService } from '../families/families.service.js';
 import { PlanPaymentService, type PlanPaymentView } from '../payments/plan-payment.service.js';
 import type {
@@ -54,6 +55,10 @@ const registrationSelect = {
   email: true,
   phone: true,
   ambassadorCode: true,
+  familyName: true,
+  deathAnniversary: true,
+  ancestryOrigin: true,
+  googleEmail: true,
   status: true,
   adminNote: true,
   seenAt: true,
@@ -76,6 +81,12 @@ export type ServiceRegistrationResponse = {
   email: string | null;
   phone: string;
   ambassadorCode: string | null;
+  /** The family to open as typed in the form; null for older sign-ups and plan changes. */
+  familyName: string | null;
+  deathAnniversary: string | null;
+  ancestryOrigin: string | null;
+  /** The verified Google account to make clan head; null when the visitor skipped it. */
+  googleEmail: string | null;
   status: ServiceRegistrationStatus;
   adminNote: string | null;
   /** Null until an admin opened the list after this registration arrived. */
@@ -129,7 +140,10 @@ export class ServiceRegistrationsService {
    * Records a visitor's sign-up and tells the admin. For a paid plan with online payment on, the
    * transfer for it is issued at once so the form can offer it as its second step.
    */
-  async create(input: CreateServiceRegistrationDto): Promise<ServiceRegistrationCreated> {
+  async create(
+    input: CreateServiceRegistrationDto,
+    google: GoogleIdentity | null,
+  ): Promise<ServiceRegistrationCreated> {
     const plan = await this.prisma.pricingPlan.findFirst({
       where: { id: input.planId, isActive: true },
       select: { id: true, name: true },
@@ -137,13 +151,23 @@ export class ServiceRegistrationsService {
     if (!plan) throw new BadRequestException(PLAN_UNAVAILABLE);
     // A mistyped code is refused now, while the visitor can still correct it.
     await findActiveAmbassadorId(this.prisma, input.ambassadorCode);
+    const familyName = input.familyName?.trim() || null;
+    const fullName = input.fullName?.trim() || google?.name?.trim() || familyName;
+    if (!fullName || fullName.length < 2) {
+      throw new BadRequestException('Hãy nhập họ và tên hoặc tên dòng họ.');
+    }
     const created = await this.prisma.serviceRegistration.create({
       data: {
         planId: plan.id,
         planName: plan.name,
-        fullName: input.fullName.trim(),
-        email: input.email?.trim().toLowerCase() || null,
+        fullName: fullName.slice(0, 100),
+        email: (input.email?.trim() || google?.email || '').toLowerCase() || null,
         phone: input.phone.trim(),
+        familyName,
+        deathAnniversary: input.deathAnniversary ?? null,
+        ancestryOrigin: input.ancestryOrigin?.trim() || null,
+        googleSub: google?.sub ?? null,
+        googleEmail: google?.email.toLowerCase() ?? null,
         ambassadorCode: normalizeAmbassadorCode(input.ambassadorCode),
         consentAt: new Date(),
       },
