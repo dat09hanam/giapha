@@ -11,6 +11,7 @@ import {
   Newspaper,
   Sparkles,
   Tag,
+  Wallet,
 } from 'lucide-react';
 
 import { AdminOverview } from '@/components/admin/admin-overview';
@@ -21,6 +22,7 @@ import { CreateFamilyForm } from '@/components/admin/create-family-form';
 import { DemoFamilyPanel } from '@/components/admin/demo-family-panel';
 import { FamilyPlansPanel } from '@/components/admin/family-plans-panel';
 import { PosterDecorationManager } from '@/components/admin/poster-decoration-manager';
+import { PaymentsPanel } from '@/components/admin/payments-panel';
 import { PricingPlanManager } from '@/components/admin/pricing-plan-manager';
 import { ServiceRegistrationsPanel } from '@/components/admin/service-registrations-panel';
 import { SiteContactManager } from '@/components/admin/site-contact-manager';
@@ -30,6 +32,7 @@ import {
   ApiUnauthorizedError,
   getAdminArticles,
   getAdminFamilies,
+  getAdminPayments,
   getAdminPricingPlans,
   getAmbassadorCommissions,
   getAmbassadors,
@@ -52,6 +55,7 @@ import type { Ambassador, AmbassadorCommission } from '@/types/ambassador';
 import type { AdminArticle } from '@/types/article';
 import { requirePasswordChanged } from '@/lib/session';
 import type { FamilyDetails } from '@/types/family-tree';
+import { paymentsAttentionCount, type AdminPaymentsOverview } from '@/types/payments';
 import type { PlanCatalogEntry, PricingPlan, ServiceRegistration } from '@/types/pricing';
 import type { SiteContact } from '@/types/site-contact';
 
@@ -105,6 +109,7 @@ export default async function AdminPage() {
   let contact: SiteContact;
   let ambassadors: Ambassador[];
   let commissions: AmbassadorCommission[];
+  let payments: AdminPaymentsOverview;
   try {
     profile = await requireAdmin();
     const sessionToken = (await cookies()).get('giapha_session')?.value ?? '';
@@ -119,6 +124,7 @@ export default async function AdminPage() {
       contact,
       ambassadors,
       commissions,
+      payments,
     ] = await Promise.all([
       getPosterDecorations<AdminPosterDecoration>(sessionToken),
       loadDemoFamily(),
@@ -130,6 +136,7 @@ export default async function AdminPage() {
       getSiteContact(),
       getAmbassadors(sessionToken),
       getAmbassadorCommissions(sessionToken),
+      getAdminPayments(sessionToken),
     ]);
   } catch (error: unknown) {
     if (error instanceof ApiRequestError) {
@@ -176,6 +183,14 @@ export default async function AdminPage() {
           badge: registrations.filter((entry) => entry.seenAt === null).length,
           seenList: 'service-registrations',
           content: <ServiceRegistrationsPanel initial={registrations} />,
+        },
+        {
+          id: 'thanh-toan',
+          label: 'Thanh toán',
+          icon: <Wallet aria-hidden="true" />,
+          // Open work, not unread rows: it clears only when each item is settled.
+          badge: paymentsAttentionCount(payments),
+          content: <PaymentsPanel initial={payments} />,
         },
         {
           id: 'dai-su',

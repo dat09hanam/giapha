@@ -34,11 +34,24 @@ export type AdminEvent =
       phone: string;
     }
   | {
-      kind: 'PLAN_RENEWED';
+      /** SePay confirmed a plan payment and the plan was applied. */
+      kind: 'PLAN_PAID';
+      /** True when the family moved to another plan; false for a renewal. */
+      change: boolean;
       familyName: string;
       planName: string;
       amount: number;
-      extendedTo: Date;
+      /** The new plan end date; null when the plan never expires. */
+      expiresAt: Date | null;
+    }
+  | {
+      /** The clan head says the money was sent but the plan has not changed. */
+      kind: 'PAYMENT_REPORTED';
+      familyName: string;
+      slug: string;
+      planName: string;
+      amount: number;
+      code: string;
     }
   | {
       kind: 'PAYMENT_REVIEW';
@@ -93,16 +106,32 @@ function messageFor(event: AdminEvent): AdminMessage {
         ],
         adminPath: '/admin#dang-ky',
       };
-    case 'PLAN_RENEWED':
+    case 'PLAN_PAID':
       return {
-        title: 'Dòng họ đã thanh toán gia hạn',
+        title: event.change ? 'Dòng họ đã thanh toán đổi gói' : 'Dòng họ đã thanh toán gia hạn',
         lines: [
           ['Dòng họ', event.familyName],
+          [event.change ? 'Gói mới' : 'Gói', event.planName],
+          ['Số tiền', money(event.amount)],
+          [
+            'Hạn dùng mới',
+            event.expiresAt ? event.expiresAt.toLocaleDateString('vi-VN') : 'Không thời hạn',
+          ],
+        ],
+        adminPath: '/admin#thanh-toan',
+      };
+    case 'PAYMENT_REPORTED':
+      return {
+        title: 'Trưởng họ báo đã chuyển khoản',
+        lines: [
+          ['Dòng họ', event.familyName],
+          ['Đường dẫn', `/${event.slug}`],
           ['Gói', event.planName],
           ['Số tiền', money(event.amount)],
-          ['Hạn dùng mới', event.extendedTo.toLocaleDateString('vi-VN')],
+          ['Mã thanh toán', event.code],
+          ['Việc cần làm', 'Đối chiếu sao kê rồi xác nhận hoặc từ chối ở mục Thanh toán'],
         ],
-        adminPath: '/admin#dong-ho',
+        adminPath: '/admin#thanh-toan',
       };
     case 'PAYMENT_REVIEW':
       return {
@@ -113,7 +142,7 @@ function messageFor(event: AdminEvent): AdminMessage {
           ['Số tiền nhận', money(event.amount)],
           ...(event.familyName ? [['Dòng họ', event.familyName] as [string, string]] : []),
         ],
-        adminPath: '/admin#dong-ho',
+        adminPath: '/admin#thanh-toan',
       };
   }
 }

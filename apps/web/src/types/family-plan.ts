@@ -35,23 +35,35 @@ export type FamilyPlanOverview = {
   pendingRequest: PlanChangeRequest | null;
   /** True when the clan head can renew by bank transfer from the plan page. */
   canRenewOnline: boolean;
+  /** True when the clan head can buy another paid plan by bank transfer instead of a request. */
+  canPayOnline: boolean;
 };
 
-export type PlanPaymentStatus = 'PENDING' | 'PAID' | 'REVIEW';
+export type PlanPaymentStatus = 'PENDING' | 'PAID' | 'REVIEW' | 'REJECTED';
 
-/** A renewal paid by VietQR transfer; the amount is the price the family signed up at. */
-export type PlanRenewal = {
+/** RENEW: one more period of the family's plan; CHANGE: another plan, starting when paid. */
+export type PlanPaymentKind = 'RENEW' | 'CHANGE';
+
+/**
+ * A plan payment by VietQR transfer, confirmed by SePay. A renewal costs the price the family
+ * signed up at; another plan costs its price when the code was issued.
+ */
+export type PlanPayment = {
   id: string;
   code: string;
+  kind: PlanPaymentKind;
   planName: string;
   amount: number;
-  durationMonths: number;
+  /** Null: the plan bought never expires. */
+  durationMonths: number | null;
   status: PlanPaymentStatus;
   expiresAt: string;
+  /** When the clan head asked the admin to check the transfer by hand. */
+  reportedAt: string | null;
   paidAt: string | null;
   extendedTo: string | null;
-  /** The plan end date if paid now. */
-  previewExpiresAt: string;
+  /** The plan end date if paid now; null when the plan bought never expires. */
+  previewExpiresAt: string | null;
   transfer: {
     bank: string;
     accountNumber: string;

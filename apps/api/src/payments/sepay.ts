@@ -14,26 +14,56 @@ export function generatePaymentCode(prefix: string): string {
   return code;
 }
 
-/** Finds a payment code in a bank transfer's text; banks may change case or add words around it. */
-export function findPaymentCode(text: string, prefix: string): string | null {
-  const match = new RegExp(`${prefix}[A-Z0-9]{${CODE_LENGTH}}`).exec(text.toUpperCase());
-  return match?.[0] ?? null;
+/**
+ * Finds the first payment code in a bank transfer's texts (SePay's recognised `code`, then the
+ * content, then the full bank description); banks may change case or add words around it.
+ */
+export function findPaymentCode(
+  prefix: string,
+  ...texts: ReadonlyArray<string | null | undefined>
+): string | null {
+  const pattern = new RegExp(`${prefix}[A-Z0-9]{${CODE_LENGTH}}`);
+  for (const text of texts) {
+    const match = text ? pattern.exec(text.toUpperCase()) : null;
+    if (match) return match[0];
+  }
+  return null;
 }
 
 /** Checks SePay's `Authorization: Apikey <key>` header without leaking timing. */
 export function isSepayAuthorized(header: string | undefined, apiKey: string): boolean {
-  const expected = Buffer.from(`Apikey ${apiKey}`);
-  const given = Buffer.from(header?.trim() ?? '');
+  const match = /^apikey\s+(.+)$/i.exec(header?.trim() ?? '');
+  const given = Buffer.from(match?.[1]?.trim() ?? '');
+  const expected = Buffer.from(apiKey);
   return given.length === expected.length && timingSafeEqual(given, expected);
 }
 
+/** An optional text field, trimmed and cut to the column's length; blank becomes null. */
+function optionalText(maxLength: number) {
+  // Optional before the transform, so a field SePay leaves out is read as null, not refused.
+  return z
+    .unknown()
+    .optional()
+    .transform((value) =>
+      typeof value === 'string' && value.trim() ? value.trim().slice(0, maxLength) : null,
+    );
+}
+
+/** The largest amount a column of type INT holds. */
+const MAX_AMOUNT = 2_147_483_647;
+
 /** The fields of SePay's transaction webhook this app relies on; others are ignored. */
 export const sepayWebhookSchema = z.object({
-  id: z.union([z.number().int(), z.string().regex(/^\d+$/)]).transform(String),
-  transferType: z.string(),
-  transferAmount: z.coerce.number().int().nonnegative(),
-  content: z.string().nullish().transform((value) => value ?? ''),
-  code: z.string().nullish().transform((value) => value ?? ''),
+  id: z.union([z.number().int().positive(), z.string().regex(/^[1-9]\d{0,30}$/)]).transform(String),
+  transferType: z.string().transform((value) => value.trim().toLowerCase()),
+  transferAmount: z.coerce.number().int().nonnegative().max(MAX_AMOUNT),
+  gateway: optionalText(100),
+  accountNumber: optionalText(40),
+  transactionDate: optionalText(40),
+  code: optionalText(100),
+  content: optionalText(500),
+  description: optionalText(1000),
+  referenceCode: optionalText(100),
 });
 
 export type SepayWebhook = z.infer<typeof sepayWebhookSchema>;

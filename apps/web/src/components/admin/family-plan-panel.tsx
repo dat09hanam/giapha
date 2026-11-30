@@ -18,7 +18,7 @@ import { useState, type FormEvent, type ReactNode } from 'react';
 import { SectionCard } from '@/components/admin/admin-layout';
 import { Field } from '@/components/auth/form-fields';
 import { PlanCarousel } from '@/components/pricing/plan-carousel';
-import { PlanRenewalDialog } from '@/components/admin/plan-renewal-dialog';
+import { PlanPaymentDialog } from '@/components/admin/plan-payment-dialog';
 import { PricingCard } from '@/components/pricing/pricing-card';
 import { Button } from '@/components/ui/button';
 import { Presence } from '@/components/ui/presence';
@@ -326,7 +326,8 @@ export function FamilyPlanPanel({
   const [pending, setPending] = useState(overview.pendingRequest);
   const [chosen, setChosen] = useState<PricingPlan | null>(null);
   const [blocked, setBlocked] = useState<{ plan: PricingPlan; over: string[] } | null>(null);
-  const [renewing, setRenewing] = useState(false);
+  /** The purchase being paid: 'renew' for the family's own plan, or the plan being bought. */
+  const [paying, setPaying] = useState<PricingPlan | 'renew' | null>(null);
   const listedCurrent = plans.find((plan) => plan.id === overview.plan.id);
   const currentListed = listedCurrent !== undefined;
   // The family keeps the price it signed up at, so it may differ from today's list price.
@@ -334,11 +335,17 @@ export function FamilyPlanPanel({
 
   function choose(plan: PricingPlan): void {
     const over = limitsExceeded(overview, plan);
-    if (over.length === 0) {
-      setChosen(plan);
+    if (over.length > 0) {
+      setBlocked({ plan, over });
       return;
     }
-    setBlocked({ plan, over });
+    // A paid plan is bought by transfer and applied when the money arrives; a free plan, or any
+    // plan while online payment is off, still goes to the admin as a request.
+    if (overview.canPayOnline && plan.price > 0) {
+      setPaying(plan);
+      return;
+    }
+    setChosen(plan);
   }
 
   return (
@@ -363,7 +370,11 @@ export function FamilyPlanPanel({
                 <ExpiryLine overview={overview} />
               </p>
               {overview.canRenewOnline ? (
-                <Button type="button" onClick={() => setRenewing(true)} className="w-full sm:w-auto">
+                <Button
+                  type="button"
+                  onClick={() => setPaying('renew')}
+                  className="w-full sm:w-auto"
+                >
                   <CalendarPlus className="size-4" aria-hidden="true" />
                   Gia hạn gói
                 </Button>
@@ -401,7 +412,11 @@ export function FamilyPlanPanel({
       <SectionCard
         icon={<Crown aria-hidden="true" />}
         title="Nâng cấp gói"
-        description="Chọn gói phù hợp và gửi yêu cầu; quản trị viên sẽ liên hệ để xác nhận và kích hoạt."
+        description={
+          overview.canPayOnline
+            ? 'Chọn gói phù hợp rồi quét mã QR để thanh toán; gói mới được kích hoạt tự động ngay khi nhận được tiền.'
+            : 'Chọn gói phù hợp và gửi yêu cầu; quản trị viên sẽ liên hệ để xác nhận và kích hoạt.'
+        }
       >
         <div className="min-w-0 px-4 pb-5 pt-1 sm:px-7">
           <PlanCarousel names={plans.map((plan) => plan.name)}>
@@ -412,7 +427,12 @@ export function FamilyPlanPanel({
                   key={plan.id}
                   plan={{
                     ...plan,
-                    ctaLabel: pending?.planId === plan.id ? 'Đã gửi yêu cầu' : 'Chọn gói này',
+                    ctaLabel:
+                      pending?.planId === plan.id
+                        ? 'Đã gửi yêu cầu'
+                        : overview.canPayOnline && plan.price > 0
+                          ? 'Thanh toán gói này'
+                          : 'Chọn gói này',
                   }}
                   current={current}
                   onChoose={current ? undefined : () => choose(plan)}
@@ -430,8 +450,12 @@ export function FamilyPlanPanel({
       </SectionCard>
 
       <Presence>
-        {renewing ? (
-          <PlanRenewalDialog familySlug={familySlug} onClose={() => setRenewing(false)} />
+        {paying ? (
+          <PlanPaymentDialog
+            familySlug={familySlug}
+            plan={paying === 'renew' ? null : { id: paying.id, name: paying.name }}
+            onClose={() => setPaying(null)}
+          />
         ) : null}
       </Presence>
 

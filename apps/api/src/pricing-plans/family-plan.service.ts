@@ -2,9 +2,9 @@ import { BadRequestException, Inject, Injectable, NotFoundException } from '@nes
 import { FamilyStatus, ServiceRegistrationStatus, type Prisma } from '@prisma/client';
 
 import { AdminNotifyService } from '../admin-notify/admin-notify.service.js';
-import { bytesToNumber, isFamilyExpired, managerAccountWhere } from '../common/family-plan.js';
-import { BYTES_PER_MEGABYTE } from '../common/family-storage.js';
-import { planRightsSelect, resolvePlanRights, type PlanRights } from '../common/plan-rights.js';
+import { isFamilyExpired, managerAccountWhere } from '../common/family-plan.js';
+import { limitsExceeded, megabytesUsed, planTooSmallMessage } from '../common/plan-fit.js';
+import { planRightsSelect, resolvePlanRights } from '../common/plan-rights.js';
 import { PrismaService } from '../database/prisma.service.js';
 import { PlanPaymentService } from '../payments/plan-payment.service.js';
 import type { RequestPlanChangeDto } from './family-plan.dto.js';
@@ -28,34 +28,6 @@ function toRequest(
   record: Prisma.ServiceRegistrationGetPayload<{ select: typeof requestSelect }>,
 ): PlanChangeRequest {
   return { ...record, createdAt: record.createdAt.toISOString() };
-}
-
-function megabytesUsed(bytes: bigint): number {
-  return Math.ceil(bytesToNumber(bytes) / BYTES_PER_MEGABYTE);
-}
-
-type FamilyUsage = { members: number; managers: number; storageMb: number };
-
-function formatMegabytes(megabytes: number): string {
-  if (megabytes < 1024) return `${megabytes.toLocaleString('vi-VN')} MB`;
-  return `${(Math.round((megabytes / 1024) * 10) / 10).toLocaleString('vi-VN')} GB`;
-}
-
-/** Each way the family's current data is over a plan's limits, worded for the clan head. */
-function limitsExceeded(usage: FamilyUsage, rights: PlanRights): string[] {
-  const over: string[] = [];
-  if (rights.maxMembers !== null && usage.members > rights.maxMembers) {
-    over.push(`${usage.members} thành viên trên cây (gói cho tối đa ${rights.maxMembers})`);
-  }
-  if (rights.maxManagers !== null && usage.managers > rights.maxManagers) {
-    over.push(`${usage.managers} tài khoản quản trị chi (gói cho tối đa ${rights.maxManagers})`);
-  }
-  if (rights.maxStorageMb !== null && usage.storageMb > rights.maxStorageMb) {
-    over.push(
-      `${formatMegabytes(usage.storageMb)} lưu trữ (gói cho tối đa ${formatMegabytes(rights.maxStorageMb)})`,
-    );
-  }
-  return over;
 }
 
 /** Used against allowed; a null limit means the plan sets no cap. */
@@ -93,6 +65,8 @@ export type FamilyPlanOverview = {
   pendingRequest: PlanChangeRequest | null;
   /** True when the clan head can renew by bank transfer from the plan page. */
   canRenewOnline: boolean;
+  /** True when the clan head can buy another paid plan by bank transfer instead of a request. */
+  canPayOnline: boolean;
 };
 
 @Injectable()
@@ -104,7 +78,7 @@ export class FamilyPlanService {
   ) {}
 
   async getOverview(familyId: string): Promise<FamilyPlanOverview> {
-    const [family, members, managers, pending] = await Promise.all([
+    const [family, members, managers, pending, paymentsEnabled] = await Promise.all([
       this.prisma.family.findUnique({
         where: { id: familyId },
         select: {
@@ -121,9 +95,11 @@ export class FamilyPlanService {
       this.prisma.person.count({ where: { familyId } }),
       this.prisma.user.count({ where: managerAccountWhere(familyId) }),
       this.findOpenRequest(familyId),
+      this.payments.isEnabled(),
     ]);
     if (!family) throw new NotFoundException('Không tìm thấy dòng họ.');
     const rights = resolvePlanRights(family.plan.features);
+    const canPayOnline = paymentsEnabled && !family.isDemo;
     return {
       plan: {
         id: family.plan.id,
@@ -144,11 +120,8 @@ export class FamilyPlanService {
         limit: rights.maxStorageMb,
       },
       pendingRequest: pending,
-      canRenewOnline:
-        this.payments.isEnabled &&
-        !family.isDemo &&
-        rights.durationMonths !== null &&
-        family.planPrice > 0,
+      canRenewOnline: canPayOnline && rights.durationMonths !== null && family.planPrice > 0,
+      canPayOnline,
     };
   }
 
@@ -186,11 +159,7 @@ export class FamilyPlanService {
       { members, managers, storageMb: megabytesUsed(family.storageUsedBytes) },
       resolvePlanRights(plan.features),
     );
-    if (over.length > 0) {
-      throw new BadRequestException(
-        `Dòng họ đang có ${over.join(', ')}, vượt giới hạn của gói “${plan.name}”. Hãy chọn gói lớn hơn hoặc giảm bớt trước khi đổi.`,
-      );
-    }
+    if (over.length > 0) throw new BadRequestException(planTooSmallMessage(over, plan.name));
 
     const data = {
       planId: plan.id,

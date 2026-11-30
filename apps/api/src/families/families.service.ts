@@ -362,12 +362,14 @@ export class FamiliesService {
   /**
    * Puts a family on a plan as a new purchase: its period starts today. Ambassadors earn only on
    * the family's opening, never on a later upgrade or renewal. Pass `db` to run inside a caller's
-   * transaction, as confirming a clan head's plan request does.
+   * transaction, as confirming a clan head's plan request does. `terms` are the price and period a
+   * paid plan payment bought; without them the plan's current price and period apply.
    */
   async applyPlan(
     familyId: string,
     planId: string,
     db: Prisma.TransactionClient = this.prisma,
+    terms?: { price: number; durationMonths: number | null },
   ): Promise<AdminFamilyListItem> {
     const [family, plan] = await Promise.all([
       db.family.findFirst({
@@ -381,17 +383,18 @@ export class FamiliesService {
     ]);
     if (!family) throw new NotFoundException('Không tìm thấy dòng họ.');
     if (!plan) throw new BadRequestException('Không tìm thấy gói dịch vụ đã chọn.');
+    const planMonths = resolvePlanRights(plan.features).durationMonths;
+    // The bought period is used only while the plan still has one: a family has an expiry date
+    // exactly when its plan has a duration.
+    const durationMonths =
+      terms?.durationMonths != null && planMonths !== null ? terms.durationMonths : planMonths;
     return this.setPlanPeriod(
       family,
       {
         planId: plan.id,
         // The family renews at today's price from now on, whatever the plan costs later.
-        planPrice: plan.price,
-        planExpiresAt: planExpiry(
-          resolvePlanRights(plan.features).durationMonths,
-          new Date(),
-          family.isDemo,
-        ),
+        planPrice: terms?.price ?? plan.price,
+        planExpiresAt: planExpiry(durationMonths, new Date(), family.isDemo),
       },
       db,
     );

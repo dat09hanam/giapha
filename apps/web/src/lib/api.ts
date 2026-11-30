@@ -16,6 +16,7 @@ import type { Ambassador, AmbassadorCommission } from '@/types/ambassador';
 import type { AdminArticle, Article, ArticleCategory, ArticleSummary } from '@/types/article';
 import type { EditSuggestion } from '@/types/edit-suggestion';
 import type { FamilyPlanOverview } from '@/types/family-plan';
+import type { AdminPaymentsOverview } from '@/types/payments';
 import type {
   FamilyDetails,
   FamilyFeatures,
@@ -253,6 +254,10 @@ export const getServiceRegistrations = cache((sessionToken: string) =>
 
 export const getAmbassadors = cache((sessionToken: string) =>
   getJson<Ambassador[]>('/ambassadors', 'tải danh sách đại sứ', sessionToken),
+);
+
+export const getAdminPayments = cache((sessionToken: string) =>
+  getJson<AdminPaymentsOverview>('/admin/payments', 'tải danh sách thanh toán', sessionToken),
 );
 
 export const getAmbassadorCommissions = cache((sessionToken: string) =>

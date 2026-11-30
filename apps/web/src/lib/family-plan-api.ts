@@ -1,5 +1,5 @@
 import { apiFetch } from '@/lib/api-error';
-import type { PlanChangeInput, PlanChangeRequest, PlanRenewal } from '@/types/family-plan';
+import type { PlanChangeInput, PlanChangeRequest, PlanPayment } from '@/types/family-plan';
 
 const API_URL = (process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4000/api').replace(/\/$/, '');
 
@@ -20,19 +20,40 @@ export function requestPlanChange(
   );
 }
 
-/** Issues (or hands back) the transfer that renews the plan for one more period. */
-export function createPlanRenewal(familySlug: string): Promise<PlanRenewal> {
-  return apiFetch<PlanRenewal>(
-    `${API_URL}/families/${encodeURIComponent(familySlug)}/plan/renewals`,
-    { method: 'POST', credentials: 'include', headers: { Accept: 'application/json' } },
-    'tạo mã thanh toán gia hạn',
+function paymentsUrl(familySlug: string, path = ''): string {
+  return `${API_URL}/families/${encodeURIComponent(familySlug)}/plan/payments${path}`;
+}
+
+/**
+ * Issues (or hands back) the transfer for one purchase: without a plan it renews the family's plan
+ * for one more period, with another plan it buys that plan.
+ */
+export function createPlanPayment(familySlug: string, planId?: string): Promise<PlanPayment> {
+  return apiFetch<PlanPayment>(
+    paymentsUrl(familySlug),
+    {
+      method: 'POST',
+      credentials: 'include',
+      headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+      body: JSON.stringify(planId ? { planId } : {}),
+    },
+    'tạo mã thanh toán',
   );
 }
 
-export function getPlanRenewal(familySlug: string, paymentId: string): Promise<PlanRenewal> {
-  return apiFetch<PlanRenewal>(
-    `${API_URL}/families/${encodeURIComponent(familySlug)}/plan/renewals/${encodeURIComponent(paymentId)}`,
+export function getPlanPayment(familySlug: string, paymentId: string): Promise<PlanPayment> {
+  return apiFetch<PlanPayment>(
+    paymentsUrl(familySlug, `/${encodeURIComponent(paymentId)}`),
     { credentials: 'include', headers: { Accept: 'application/json' }, cache: 'no-store' },
     'kiểm tra thanh toán',
+  );
+}
+
+/** "Đã chuyển nhưng chưa thấy kích hoạt": asks the admin to check the transfer by hand. */
+export function reportPlanPayment(familySlug: string, paymentId: string): Promise<PlanPayment> {
+  return apiFetch<PlanPayment>(
+    paymentsUrl(familySlug, `/${encodeURIComponent(paymentId)}/report`),
+    { method: 'POST', credentials: 'include', headers: { Accept: 'application/json' } },
+    'báo quản trị viên kiểm tra',
   );
 }

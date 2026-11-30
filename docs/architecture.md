@@ -12,26 +12,48 @@ The browser keeps an opaque session token in an `HttpOnly`, `SameSite=Strict` co
 SHA-256 digest is stored in `AuthSession`. Passwords use scrypt with an independent random salt and
 plaintext credentials are never persisted.
 
-Plan renewal payments (`PaymentsModule`): a family keeps the price it was put on its plan for in
-`Family.planPrice` (set when the family is created and whenever a plan is applied); renewing costs
-that price even after the plan's list price changes, and the clan head's plan overview shows it.
-`POST /api/families/:slug/plan/renewals` (`MEMBER_PLUS`) issues a `PlanPayment` with a unique code
-(`SEPAY_CODE_PREFIX` + 8 characters), the amount, plan name and period copied at that moment, and
-returns the VietQR (`vietqr.app`) for the configured bank account; an open code for the same plan,
-price and period is handed back instead of a new one. `GET .../renewals/:paymentId` is polled by
-the dialog. `POST /api/payments/sepay/webhook` is public but requires SePay's
-`Authorization: Apikey <SEPAY_WEBHOOK_API_KEY>`; it validates its body itself (not the global DTO
-pipe, so new SePay fields never cause retries), ignores money out and transfers without one of our
-codes, and records SePay's transaction id uniquely so a resent notice is applied once. A matching
-`PENDING` payment is claimed atomically and extends the plan one period after the current end (or
-from today when lapsed, reopening an `EXPIRED` family); a transfer that is short, arrives after
-the family changed plan, or uses an unknown or already-paid code is set to `REVIEW` (or left) and
-reported to the admin instead. The plan routes (`families/:slug/plan*`) carry
-`@AllowExpiredFamily()`, so a lapsed family's clan head can still see and renew its plan while
-every other family route answers `403`; the web admin page then shows only the plan panel.
+Plan payments (`PaymentsModule`, modelled on the wedding app's SePay integration): a family keeps
+the price it was put on its plan for in `Family.planPrice` (set when the family is created and
+whenever a plan is applied); renewing costs that price even after the plan's list price changes, and
+the clan head's plan overview shows it. `POST /api/families/:slug/plan/payments` (`MEMBER_PLUS`,
+body `{ planId? }`) issues a `PlanPayment` with a unique code (`SEPAY_CODE_PREFIX` + 8 characters)
+and returns the VietQR (`vietqr.app`) for the receiving account. Without a plan (or with the
+family's own) it is a `RENEW` for one more period at the kept price; another active, paid plan the
+family's data fits is a `CHANGE` at that plan's price, with `fromPlanId` the plan the family is on.
+Kind, plan name, amount and period are copied at that moment, and an open code for the same terms is
+handed back instead of a new one. `GET .../payments/:paymentId` is polled by the dialog;
+`POST .../payments/:paymentId/report` ("Báo quản trị viên kiểm tra") stamps `reportedAt` once and
+tells the admin. The receiving account is the single `PaymentAccount` row the admin saves on the
+"Thanh toán" tab (re-entering their password); the `SEPAY_BANK` / `SEPAY_ACCOUNT_*` variables are the
+fallback while no row exists. Online payment is offered only when an account exists and
+`SEPAY_WEBHOOK_API_KEY` is set; otherwise a plan change stays a request to the admin.
+
+`POST /api/payments/sepay/webhook` is public but requires SePay's
+`Authorization: Apikey <SEPAY_WEBHOOK_API_KEY>` and answers `201 {"success": true}`; it validates
+its body itself (not the global DTO pipe, so new SePay fields never cause retries), ignores money out
+and transfers without one of our codes, and records every coded transfer in `SepayTransaction` under
+SePay's unique id in the same database transaction that applies it, so a resent notice is applied
+once. A matching `PENDING` payment is claimed atomically: a `RENEW` extends the plan one period after
+the current end (or from today when lapsed, reopening an `EXPIRED` family); a `CHANGE` puts the
+family on the new plan from today at the price paid and completes the clan head's open request for
+that plan. A transfer that is short, arrives after the family changed plan, would leave the family
+over the new plan's limits, or uses an unknown, already-paid or closed code sets the payment (if any)
+to `REVIEW`, leaves the transfer in `REVIEW` with a reason, and is reported to the admin instead.
+Overpayment is accepted and never refunded automatically; short transfers are never added up.
+
+The admin's "Thanh toán" tab (`/api/admin/payments`, platform admin only) lists the account, every
+payment needing action (`REVIEW`, or `PENDING` with `reportedAt`), the latest payments and SePay
+transfers. Confirming (`POST /api/admin/payments/:id/confirm`, optional unique `bankReference`)
+applies the payment as the webhook would but without its soft checks; rejecting sets `REJECTED`.
+Either settles the transfers waiting on that payment; a transfer without one is closed with
+`POST /api/admin/payments/transfers/:id/resolve`. The tab's badge counts this open work and clears
+only when it is settled. The plan routes (`families/:slug/plan*`) carry `@AllowExpiredFamily()`, so
+a lapsed family's clan head can still see and pay for its plan while every other family route
+answers `403`; the web admin page then shows only the plan panel.
 
 Admin notices (`AdminNotifyModule`): a new service registration, a family opened by Google
-self-service sign-up, and a clan head's plan change request each send the platform admin a short
+self-service sign-up, a clan head's plan change request, a plan payment SePay applied, a transfer
+needing review and a clan head's "đã chuyển" report each send the platform admin a short
 notice through the Telegram Bot API (`TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`, comma-separated) and
 by email over SMTP (`ADMIN_NOTIFY_EMAIL`, comma-separated). A channel left unconfigured is skipped.
 Sending runs after the write and never fails the request; a failure is logged by event kind only.

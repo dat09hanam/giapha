@@ -180,6 +180,9 @@ model User {
   uploadedMedia        Media[]                @relation("MediaUploader")
   paidCommissions      AmbassadorCommission[]
   anniversaryReminders AnniversaryReminder[]
+  resolvedPlanPayments PlanPayment[]          @relation("PlanPaymentResolvedBy")
+  resolvedTransfers    SepayTransaction[]     @relation("SepayTransactionResolvedBy")
+  paymentAccountEdits  PaymentAccount[]       @relation("PaymentAccountUpdatedBy")
 
   @@index([familyId, role, status])
   @@index([deletedAt])
@@ -732,37 +735,118 @@ enum PlanPaymentStatus {
   /// Money arrived but was not applied automatically (too little, or the family changed plan
   /// since); the admin settles it by hand.
   REVIEW
+  /// Closed by the admin: the money never arrived, or was settled outside the system.
+  REJECTED
 }
 
-// A clan head's bank transfer to renew the family plan, paid by VietQR and confirmed by the SePay
-// webhook. Tenant-owned. Plan name, amount and period are copied when the code is issued, so
-// the transfer always buys what was shown.
+enum PlanPaymentKind {
+  /// One more period of the plan the family is on, at the price the family keeps.
+  RENEW
+  /// Moves the family to another plan at that plan's price; the new period starts when it is paid.
+  CHANGE
+}
+
+// A clan head's bank transfer that renews the family plan or moves the family to another plan, paid
+// by VietQR and confirmed by the SePay webhook (or by the admin by hand). Tenant-owned. Plan name,
+// amount and period are copied when the code is issued, so the transfer always buys what was shown.
 model PlanPayment {
-  id                 String            @id @default(uuid()) @db.Char(36)
-  familyId           String            @db.Char(36)
-  family             Family            @relation(fields: [familyId], references: [id], onDelete: Restrict)
+  id                 String             @id @default(uuid()) @db.Char(36)
+  familyId           String             @db.Char(36)
+  family             Family             @relation(fields: [familyId], references: [id], onDelete: Restrict)
   /// The transfer content the bank must carry, e.g. GPDD7K2M9QXA; unique across payments.
-  code               String            @unique @db.VarChar(24)
-  planId             String?           @db.Char(36)
-  plan               PricingPlan?      @relation(fields: [planId], references: [id], onDelete: SetNull)
-  planName           String            @db.VarChar(60)
+  code               String             @unique @db.VarChar(24)
+  kind               PlanPaymentKind    @default(RENEW)
+  /// The plan bought: the family's own plan for RENEW, the new plan for CHANGE.
+  planId             String?            @db.Char(36)
+  plan               PricingPlan?       @relation(fields: [planId], references: [id], onDelete: SetNull)
+  planName           String             @db.VarChar(60)
+  /// CHANGE only: the family's plan when the code was issued. The payment applies automatically
+  /// only while the family is still on it.
+  fromPlanId         String?            @db.Char(36)
   amount             Int
-  durationMonths     Int               @db.UnsignedSmallInt
-  status             PlanPaymentStatus @default(PENDING)
+  /// Null: the plan bought never expires (a CHANGE to a plan without a duration).
+  durationMonths     Int?               @db.UnsignedSmallInt
+  status             PlanPaymentStatus  @default(PENDING)
   /// The QR is offered until then; a transfer arriving later is still honoured.
   expiresAt          DateTime
+  /// When the clan head said the money was sent but the plan did not change; the admin checks.
+  reportedAt         DateTime?
   /// SePay's transaction id; unique so a resent webhook is applied once.
-  sepayTransactionId String?           @unique @db.VarChar(32)
+  sepayTransactionId String?            @unique @db.VarChar(32)
+  /// The bank's transaction id the admin typed when confirming by hand; unique so one transfer
+  /// never pays twice.
+  bankReference      String?            @unique @db.VarChar(100)
   paidAmount         Int?
   paidAt             DateTime?
-  /// The plan end date the payment moved the family to.
+  /// The plan end date the payment moved the family to; null when the plan never expires.
   extendedTo         DateTime?
-  createdAt          DateTime          @default(now())
-  updatedAt          DateTime          @updatedAt
+  /// The platform admin who confirmed or rejected it by hand, with their note.
+  resolvedById       String?            @db.Char(36)
+  resolvedBy         User?              @relation("PlanPaymentResolvedBy", fields: [resolvedById], references: [id], onDelete: SetNull)
+  adminNote          String?            @db.VarChar(255)
+  createdAt          DateTime           @default(now())
+  updatedAt          DateTime           @updatedAt
+  transfers          SepayTransaction[]
 
   @@index([familyId, status])
   @@index([status, createdAt])
   @@index([planId])
+  @@index([resolvedById])
+}
+
+enum SepayTransactionStatus {
+  /// Paid the plan payment its code names.
+  APPLIED
+  /// Carried one of our codes but could not be applied automatically; waits for the admin.
+  REVIEW
+  /// The admin has dealt with it.
+  RESOLVED
+}
+
+// One incoming transfer SePay reported whose content carried one of our payment codes, kept for
+// reconciliation. Platform-level, read only by the ADMIN; transfers without a code are not stored.
+model SepayTransaction {
+  id              String                 @id @default(uuid()) @db.Char(36)
+  /// SePay's transaction id; unique so a resent notice is recorded and applied once.
+  sepayId         String                 @unique @db.VarChar(32)
+  gateway         String?                @db.VarChar(100)
+  accountNumber   String?                @db.VarChar(40)
+  /// As SePay sends it ("YYYY-MM-DD HH:mm:ss", bank local time).
+  transactionDate String?                @db.VarChar(40)
+  amount          Int
+  content         String?                @db.VarChar(500)
+  referenceCode   String?                @db.VarChar(100)
+  /// The payment code found in the transfer.
+  code            String                 @db.VarChar(24)
+  status          SepayTransactionStatus
+  /// Why it waits for the admin, worded for them.
+  note            String?                @db.VarChar(255)
+  /// The payment its code names, when one exists.
+  paymentId       String?                @db.Char(36)
+  payment         PlanPayment?           @relation(fields: [paymentId], references: [id], onDelete: SetNull)
+  resolvedAt      DateTime?
+  resolvedById    String?                @db.Char(36)
+  resolvedBy      User?                  @relation("SepayTransactionResolvedBy", fields: [resolvedById], references: [id], onDelete: SetNull)
+  createdAt       DateTime               @default(now())
+
+  @@index([status, createdAt])
+  @@index([paymentId])
+  @@index([resolvedById])
+}
+
+// The bank account clan heads transfer to, set by the platform admin. Platform-level, a single
+// row with id 1; while it is missing the SEPAY_BANK / SEPAY_ACCOUNT_* variables are used.
+model PaymentAccount {
+  id            Int      @id @default(1)
+  /// VietQR bank code or BIN, e.g. MBBank, VCB or 970422.
+  bank          String   @db.VarChar(20)
+  accountNumber String   @db.VarChar(30)
+  accountName   String   @db.VarChar(100)
+  updatedById   String?  @db.Char(36)
+  updatedBy     User?    @relation("PaymentAccountUpdatedBy", fields: [updatedById], references: [id], onDelete: SetNull)
+  updatedAt     DateTime @updatedAt
+
+  @@index([updatedById])
 }
 
 // An email asking to be reminded of one person's death anniversary (ngày giỗ) a week ahead.
