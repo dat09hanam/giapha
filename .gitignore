@@ -30,3 +30,6 @@ apps/*/tmp/
 .DS_Store
 Thumbs.db
 
+
+# TypeScript incremental caches, rebuilt locally
+*.tsbuildinfo
