@@ -31,6 +31,18 @@ last good list served while VietQR is down); the bank's short name (e.g. `BIDV`)
 and put in the QR. Online payment is offered only when an account exists and
 `SEPAY_WEBHOOK_API_KEY` is set; otherwise a plan change stays a request to the admin.
 
+Sign-up payments: the public pricing form (`POST /api/service-registrations`, throttled) saves the
+`ServiceRegistration` and, for an active paid plan with online payment on, issues a `SIGNUP`
+`PlanPayment` that belongs to the registration (`registrationId`) instead of a family (`familyId` is
+null; exactly one of the two is set). The answer `{ id, payment }` lets the form show the VietQR as
+its second step; `GET /api/service-registrations/:id/payments/:paymentId` (public, polled) and
+`POST .../report` are scoped by both ids, which are random UUIDs only the visitor holds, and return
+no personal details. Paying a `SIGNUP` changes no family: it marks the payment paid and tells the
+admin, who opens the family on that plan as before (its period starts then). The registrations list
+shows each sign-up's latest payment; a registration that money arrived for cannot be deleted (the
+foreign key restricts it), only cancelled, and a transfer for a deleted or cancelled one goes to
+`REVIEW`.
+
 `POST /api/payments/sepay/webhook` is public but requires SePay's
 `Authorization: Apikey <SEPAY_WEBHOOK_API_KEY>` and answers `201 {"success": true}`; it validates
 its body itself (not the global DTO pipe, so new SePay fields never cause retries), ignores money out
@@ -55,8 +67,8 @@ a lapsed family's clan head can still see and pay for its plan while every other
 answers `403`; the web admin page then shows only the plan panel.
 
 Admin notices (`AdminNotifyModule`): a new service registration, a family opened by Google
-self-service sign-up, a clan head's plan change request, a plan payment SePay applied, a transfer
-needing review and a clan head's "đã chuyển" report each send the platform admin a short
+self-service sign-up, a clan head's plan change request, a plan payment SePay applied, a sign-up
+SePay marked paid, a transfer needing review and a payer's "đã chuyển" report each send the platform admin a short
 notice through the Telegram Bot API (`TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`, comma-separated) and
 by email over SMTP (`ADMIN_NOTIFY_EMAIL`, comma-separated). A channel left unconfigured is skipped.
 Sending runs after the write and never fails the request; a failure is logged by event kind only.

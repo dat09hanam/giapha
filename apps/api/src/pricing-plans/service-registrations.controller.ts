@@ -21,8 +21,10 @@ import {
   CreateServiceRegistrationDto,
   UpdateServiceRegistrationDto,
 } from './service-registration.dto.js';
+import { PlanPaymentService, type PlanPaymentView } from '../payments/plan-payment.service.js';
 import {
   ServiceRegistrationsService,
+  type ServiceRegistrationCreated,
   type ServiceRegistrationResponse,
 } from './service-registrations.service.js';
 
@@ -31,13 +33,39 @@ export class ServiceRegistrationsController {
   constructor(
     @Inject(ServiceRegistrationsService)
     private readonly registrations: ServiceRegistrationsService,
+    @Inject(PlanPaymentService) private readonly payments: PlanPaymentService,
   ) {}
 
+  /** Public sign-up form; answers with the transfer to make when the plan can be paid online. */
   @Post()
   @UseGuards(AuthThrottleGuard)
-  @HttpCode(204)
-  create(@Body() input: CreateServiceRegistrationDto): Promise<void> {
+  create(@Body() input: CreateServiceRegistrationDto): Promise<ServiceRegistrationCreated> {
     return this.registrations.create(input);
+  }
+
+  /**
+   * The visitor's sign-up transfer, polled by the form's payment step. Public: the registration
+   * and payment ids (both random UUIDs, known only to the visitor) are the capability, and the
+   * answer holds no personal details.
+   */
+  @Get(':id/payments/:paymentId')
+  @Header('Cache-Control', 'no-store')
+  payment(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('paymentId', ParseUUIDPipe) paymentId: string,
+  ): Promise<PlanPaymentView> {
+    return this.payments.get({ registrationId: id }, paymentId);
+  }
+
+  /** "Báo quản trị viên kiểm tra" from the payment step; asking again changes nothing. */
+  @Post(':id/payments/:paymentId/report')
+  @UseGuards(AuthThrottleGuard)
+  @HttpCode(200)
+  reportPayment(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('paymentId', ParseUUIDPipe) paymentId: string,
+  ): Promise<PlanPaymentView> {
+    return this.payments.report({ registrationId: id }, paymentId);
   }
 
   @Get()

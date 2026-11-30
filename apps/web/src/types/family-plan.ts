@@ -41,8 +41,11 @@ export type FamilyPlanOverview = {
 
 export type PlanPaymentStatus = 'PENDING' | 'PAID' | 'REVIEW' | 'REJECTED';
 
-/** RENEW: one more period of the family's plan; CHANGE: another plan, starting when paid. */
-export type PlanPaymentKind = 'RENEW' | 'CHANGE';
+/**
+ * RENEW: one more period of the family's plan; CHANGE: another plan, starting when paid; SIGNUP:
+ * a visitor pays for the plan right after the sign-up form, before the family is opened.
+ */
+export type PlanPaymentKind = 'RENEW' | 'CHANGE' | 'SIGNUP';
 
 /**
  * A plan payment by VietQR transfer, confirmed by SePay. A renewal costs the price the family

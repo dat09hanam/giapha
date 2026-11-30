@@ -45,10 +45,17 @@ export type AdminEvent =
       expiresAt: Date | null;
     }
   | {
-      /** The clan head says the money was sent but the plan has not changed. */
+      /** SePay confirmed a visitor's payment for their sign-up; the admin opens the family. */
+      kind: 'SIGNUP_PAID';
+      fullName: string;
+      phone: string;
+      planName: string;
+      amount: number;
+    }
+  | {
+      /** The payer says the money was sent but nothing has changed. */
       kind: 'PAYMENT_REPORTED';
-      familyName: string;
-      slug: string;
+      payer: PaymentPayer;
       planName: string;
       amount: number;
       code: string;
@@ -59,11 +66,27 @@ export type AdminEvent =
       reason: string;
       code: string;
       amount: number;
-      familyName: string | null;
+      payer: PaymentPayer | null;
     };
+
+/** Who a plan payment is for: a family, or a visitor's sign-up before any family exists. */
+export type PaymentPayer =
+  { kind: 'FAMILY'; name: string; slug: string } | { kind: 'SIGNUP'; name: string; phone: string };
 
 function money(amount: number): string {
   return `${amount.toLocaleString('vi-VN')}đ`;
+}
+
+function payerLines(payer: PaymentPayer): [label: string, value: string][] {
+  return payer.kind === 'FAMILY'
+    ? [
+        ['Dòng họ', payer.name],
+        ['Đường dẫn', `/${payer.slug}`],
+      ]
+    : [
+        ['Người đăng ký', payer.name],
+        ['Số điện thoại', payer.phone],
+      ];
 }
 
 type AdminMessage = { title: string; lines: [label: string, value: string][]; adminPath: string };
@@ -120,12 +143,26 @@ function messageFor(event: AdminEvent): AdminMessage {
         ],
         adminPath: '/admin#thanh-toan',
       };
+    case 'SIGNUP_PAID':
+      return {
+        title: 'Khách đăng ký đã thanh toán gói',
+        lines: [
+          ['Người đăng ký', event.fullName],
+          ['Số điện thoại', event.phone],
+          ['Gói', event.planName],
+          ['Số tiền', money(event.amount)],
+          ['Việc cần làm', 'Liên hệ khách và mở gia phả trên gói đã thanh toán'],
+        ],
+        adminPath: '/admin#dang-ky',
+      };
     case 'PAYMENT_REPORTED':
       return {
-        title: 'Trưởng họ báo đã chuyển khoản',
+        title:
+          event.payer.kind === 'FAMILY'
+            ? 'Trưởng họ báo đã chuyển khoản'
+            : 'Khách đăng ký báo đã chuyển khoản',
         lines: [
-          ['Dòng họ', event.familyName],
-          ['Đường dẫn', `/${event.slug}`],
+          ...payerLines(event.payer),
           ['Gói', event.planName],
           ['Số tiền', money(event.amount)],
           ['Mã thanh toán', event.code],
@@ -140,7 +177,7 @@ function messageFor(event: AdminEvent): AdminMessage {
           ['Lý do', event.reason],
           ['Mã thanh toán', event.code],
           ['Số tiền nhận', money(event.amount)],
-          ...(event.familyName ? [['Dòng họ', event.familyName] as [string, string]] : []),
+          ...(event.payer ? payerLines(event.payer) : []),
         ],
         adminPath: '/admin#thanh-toan',
       };

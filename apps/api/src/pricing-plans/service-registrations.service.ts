@@ -5,12 +5,13 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { ServiceRegistrationStatus, type Prisma } from '@prisma/client';
+import { PlanPaymentStatus, Prisma, ServiceRegistrationStatus } from '@prisma/client';
 
 import { AdminNotifyService } from '../admin-notify/admin-notify.service.js';
 import { findActiveAmbassadorId, normalizeAmbassadorCode } from '../ambassadors/ambassador-code.js';
 import { PrismaService } from '../database/prisma.service.js';
 import { FamiliesService } from '../families/families.service.js';
+import { PlanPaymentService, type PlanPaymentView } from '../payments/plan-payment.service.js';
 import type {
   CreateServiceRegistrationDto,
   UpdateServiceRegistrationDto,
@@ -60,6 +61,11 @@ const registrationSelect = {
   createdAt: true,
   updatedAt: true,
   family: { select: { name: true, slug: true, deletedAt: true, plan: { select: { name: true } } } },
+  payments: {
+    orderBy: { createdAt: 'desc' },
+    take: 1,
+    select: { status: true, amount: true, paidAmount: true, paidAt: true },
+  },
 } satisfies Prisma.ServiceRegistrationSelect;
 
 export type ServiceRegistrationResponse = {
@@ -78,16 +84,28 @@ export type ServiceRegistrationResponse = {
   family: { name: string; slug: string; currentPlanName: string } | null;
   /** The family's plan when it sent the request; null for a sign-up or an older request. */
   fromPlanName: string | null;
+  /** The sign-up's latest bank transfer for the plan; null when none was offered. */
+  payment: {
+    status: PlanPaymentStatus;
+    amount: number;
+    paidAmount: number | null;
+    paidAt: string | null;
+  } | null;
   createdAt: string;
   updatedAt: string;
 };
 
+/** What the visitor gets back: the transfer to make now, or null when the admin follows up. */
+export type ServiceRegistrationCreated = { id: string; payment: PlanPaymentView | null };
+
 function toResponse(
   record: Prisma.ServiceRegistrationGetPayload<{ select: typeof registrationSelect }>,
 ): ServiceRegistrationResponse {
-  const { family, ...registration } = record;
+  const { family, payments, ...registration } = record;
+  const [payment] = payments;
   return {
     ...registration,
+    payment: payment ? { ...payment, paidAt: payment.paidAt?.toISOString() ?? null } : null,
     family:
       family && !family.deletedAt
         ? { name: family.name, slug: family.slug, currentPlanName: family.plan.name }
@@ -104,9 +122,14 @@ export class ServiceRegistrationsService {
     @Inject(PrismaService) private readonly prisma: PrismaService,
     @Inject(FamiliesService) private readonly families: FamiliesService,
     @Inject(AdminNotifyService) private readonly notifier: AdminNotifyService,
+    @Inject(PlanPaymentService) private readonly payments: PlanPaymentService,
   ) {}
 
-  async create(input: CreateServiceRegistrationDto): Promise<void> {
+  /**
+   * Records a visitor's sign-up and tells the admin. For a paid plan with online payment on, the
+   * transfer for it is issued at once so the form can offer it as its second step.
+   */
+  async create(input: CreateServiceRegistrationDto): Promise<ServiceRegistrationCreated> {
     const plan = await this.prisma.pricingPlan.findFirst({
       where: { id: input.planId, isActive: true },
       select: { id: true, name: true },
@@ -124,9 +147,18 @@ export class ServiceRegistrationsService {
         ambassadorCode: normalizeAmbassadorCode(input.ambassadorCode),
         consentAt: new Date(),
       },
-      select: { fullName: true, phone: true, email: true, planName: true, ambassadorCode: true },
+      select: {
+        id: true,
+        fullName: true,
+        phone: true,
+        email: true,
+        planName: true,
+        ambassadorCode: true,
+      },
     });
-    this.notifier.notify({ kind: 'SERVICE_REGISTRATION', ...created });
+    const { id, ...contact } = created;
+    this.notifier.notify({ kind: 'SERVICE_REGISTRATION', ...contact });
+    return { id, payment: await this.payments.createSignup(id) };
   }
 
   async listAll(): Promise<ServiceRegistrationResponse[]> {
@@ -186,8 +218,31 @@ export class ServiceRegistrationsService {
     return toResponse(record);
   }
 
+  /**
+   * Deletes a registration with the transfers it never received. One that money arrived for keeps
+   * its payment (the foreign key restricts the delete), so the record of that money stays; it can
+   * be cancelled instead.
+   */
   async remove(id: string): Promise<void> {
-    const { count } = await this.prisma.serviceRegistration.deleteMany({ where: { id } });
-    if (count === 0) throw new NotFoundException(NOT_FOUND);
+    try {
+      await this.prisma.$transaction(async (transaction) => {
+        await transaction.planPayment.deleteMany({
+          where: {
+            registrationId: id,
+            status: { in: [PlanPaymentStatus.PENDING, PlanPaymentStatus.REJECTED] },
+            paidAt: null,
+          },
+        });
+        const { count } = await transaction.serviceRegistration.deleteMany({ where: { id } });
+        if (count === 0) throw new NotFoundException(NOT_FOUND);
+      });
+    } catch (error: unknown) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2003') {
+        throw new ConflictException(
+          'Đăng ký này đã có tiền chuyển đến nên không xóa được. Hãy chuyển sang “Đã hủy” nếu cần.',
+        );
+      }
+      throw error;
+    }
   }
 }

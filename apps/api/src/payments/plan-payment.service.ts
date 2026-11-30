@@ -13,7 +13,7 @@ import {
   ServiceRegistrationStatus,
 } from '@prisma/client';
 
-import { AdminNotifyService } from '../admin-notify/admin-notify.service.js';
+import { AdminNotifyService, type PaymentPayer } from '../admin-notify/admin-notify.service.js';
 import { planExpiry, renewedExpiry } from '../common/family-plan.js';
 import { limitsExceeded, planTooSmallMessage, readFamilyUsage } from '../common/plan-fit.js';
 import { planRightsSelect, resolvePlanRights } from '../common/plan-rights.js';
@@ -55,6 +55,7 @@ type PaymentRecord = Prisma.PlanPaymentGetPayload<{ select: typeof paymentSelect
 export const payableSelect = {
   id: true,
   familyId: true,
+  registrationId: true,
   kind: true,
   planId: true,
   fromPlanId: true,
@@ -65,7 +66,30 @@ export const payableSelect = {
 
 export type PayableRecord = Prisma.PlanPaymentGetPayload<{ select: typeof payableSelect }>;
 
-/** A plan payment as the clan head sees it, with what to transfer. */
+/** Whose payment it is: a family's (renew or change), or a visitor's sign-up. */
+export type PaymentOwner = { familyId: string } | { registrationId: string };
+
+/** The payer details the admin is told about, read with the payment. */
+export const payerSelect = {
+  family: { select: { name: true, slug: true } },
+  registration: { select: { fullName: true, phone: true } },
+} satisfies Prisma.PlanPaymentSelect;
+
+export function payerOf(
+  payment: Prisma.PlanPaymentGetPayload<{ select: typeof payerSelect }> | null,
+): PaymentPayer | null {
+  if (payment?.family) return { kind: 'FAMILY', ...payment.family };
+  if (payment?.registration) {
+    return {
+      kind: 'SIGNUP',
+      name: payment.registration.fullName,
+      phone: payment.registration.phone,
+    };
+  }
+  return null;
+}
+
+/** A plan payment as the payer sees it, with what to transfer. */
 export type PlanPaymentView = {
   id: string;
   code: string;
@@ -172,31 +196,83 @@ export class PlanPaymentService {
       orderBy: { createdAt: 'desc' },
       select: paymentSelect,
     });
-    const payment = open ?? (await this.issue(familyId, terms, now));
-    return toView(payment, account, family.planExpiresAt);
-  }
-
-  async get(familyId: string, paymentId: string): Promise<PlanPaymentView> {
-    const [payment, family, account] = await Promise.all([
-      this.prisma.planPayment.findFirst({
-        where: { id: paymentId, familyId },
-        select: paymentSelect,
-      }),
-      this.prisma.family.findUnique({ where: { id: familyId }, select: { planExpiresAt: true } }),
-      this.accounts.resolve(),
-    ]);
-    if (!payment || !family) throw new NotFoundException('Không tìm thấy lần thanh toán này.');
-    if (!account) throw new ServiceUnavailableException(PAYMENTS_OFF);
+    const payment = open ?? (await this.issue({ familyId }, terms, now));
     return toView(payment, account, family.planExpiresAt);
   }
 
   /**
-   * The clan head says the money was sent but the plan has not changed (usually a mistyped
-   * transfer content). Marks the payment for the admin to check by hand; asking again is a no-op.
+   * Issues the transfer for a visitor's sign-up, shown as the form's second step. Null when there
+   * is nothing to pay online: payments are off, the plan is free or no longer offered, or the
+   * sign-up was cancelled; the admin then follows up as before.
    */
-  async report(familyId: string, paymentId: string): Promise<PlanPaymentView> {
+  async createSignup(registrationId: string): Promise<PlanPaymentView | null> {
+    const account = await this.accounts.resolve();
+    if (!account || !this.accounts.webhookReady) return null;
+    const registration = await this.prisma.serviceRegistration.findUnique({
+      where: { id: registrationId },
+      select: {
+        status: true,
+        plan: {
+          select: { id: true, name: true, price: true, isActive: true, ...planRightsSelect },
+        },
+      },
+    });
+    if (!registration || registration.status === ServiceRegistrationStatus.CANCELLED) return null;
+    const { plan } = registration;
+    if (!plan?.isActive || plan.price <= 0) return null;
+    const terms: PaymentTerms = {
+      kind: PlanPaymentKind.SIGNUP,
+      planId: plan.id,
+      planName: plan.name,
+      fromPlanId: null,
+      amount: plan.price,
+      durationMonths: resolvePlanRights(plan.features).durationMonths,
+    };
+    const now = Date.now();
+    const open = await this.prisma.planPayment.findFirst({
+      where: {
+        registrationId,
+        status: PlanPaymentStatus.PENDING,
+        planId: terms.planId,
+        amount: terms.amount,
+        expiresAt: { gt: new Date(now + REUSE_MARGIN_MS) },
+      },
+      orderBy: { createdAt: 'desc' },
+      select: paymentSelect,
+    });
+    const payment = open ?? (await this.issue({ registrationId }, terms, now));
+    return toView(payment, account, null);
+  }
+
+  /** One payment of a family or of a sign-up; another owner's payment is not found. */
+  async get(owner: PaymentOwner, paymentId: string): Promise<PlanPaymentView> {
+    const [payment, family, account] = await Promise.all([
+      this.prisma.planPayment.findFirst({
+        where: { id: paymentId, ...owner },
+        select: paymentSelect,
+      }),
+      'familyId' in owner
+        ? this.prisma.family.findUnique({
+            where: { id: owner.familyId },
+            select: { planExpiresAt: true },
+          })
+        : null,
+      this.accounts.resolve(),
+    ]);
+    if (!payment || ('familyId' in owner && !family)) {
+      throw new NotFoundException('Không tìm thấy lần thanh toán này.');
+    }
+    if (!account) throw new ServiceUnavailableException(PAYMENTS_OFF);
+    return toView(payment, account, family?.planExpiresAt ?? null);
+  }
+
+  /**
+   * The payer says the money was sent but nothing has changed (usually a mistyped transfer
+   * content). Marks the payment for the admin to check by hand; asking again is a no-op.
+   */
+  async report(owner: PaymentOwner, paymentId: string): Promise<PlanPaymentView> {
     const payment = await this.prisma.planPayment.findFirst({
-      where: { id: paymentId, familyId },
+      where: { id: paymentId, ...owner },
       select: {
         id: true,
         code: true,
@@ -204,7 +280,7 @@ export class PlanPaymentService {
         reportedAt: true,
         planName: true,
         amount: true,
-        family: { select: { name: true, slug: true } },
+        ...payerSelect,
       },
     });
     if (!payment) throw new NotFoundException('Không tìm thấy lần thanh toán này.');
@@ -213,18 +289,18 @@ export class PlanPaymentService {
         where: { id: payment.id, status: PlanPaymentStatus.PENDING, reportedAt: null },
         data: { reportedAt: new Date() },
       });
-      if (count > 0) {
+      const payer = payerOf(payment);
+      if (count > 0 && payer) {
         this.notifier.notify({
           kind: 'PAYMENT_REPORTED',
-          familyName: payment.family.name,
-          slug: payment.family.slug,
+          payer,
           planName: payment.planName,
           amount: payment.amount,
           code: payment.code,
         });
       }
     }
-    return this.get(familyId, paymentId);
+    return this.get(owner, paymentId);
   }
 
   /**
@@ -239,8 +315,22 @@ export class PlanPaymentService {
     if (received < payment.amount) {
       return `Chuyển thiếu: cần ${formatMoney(payment.amount)}, nhận ${formatMoney(received)}.`;
     }
+    if (payment.kind === PlanPaymentKind.SIGNUP) {
+      const registration = payment.registrationId
+        ? await db.serviceRegistration.findUnique({
+            where: { id: payment.registrationId },
+            select: { status: true },
+          })
+        : null;
+      if (!registration) return 'Đăng ký đã bị xóa.';
+      return registration.status === ServiceRegistrationStatus.CANCELLED
+        ? 'Đăng ký đã bị hủy trước khi tiền về.'
+        : null;
+    }
+    const familyId = payment.familyId;
+    if (!familyId) return 'Dòng họ đã bị xóa.';
     const family = await db.family.findUnique({
-      where: { id: payment.familyId },
+      where: { id: familyId },
       select: { planId: true, deletedAt: true, plan: { select: planRightsSelect } },
     });
     if (!family || family.deletedAt) return 'Dòng họ đã bị xóa.';
@@ -264,7 +354,7 @@ export class PlanPaymentService {
       : null;
     if (!plan) return 'Gói được mua đã bị xóa.';
     const over = limitsExceeded(
-      await readFamilyUsage(db, payment.familyId),
+      await readFamilyUsage(db, familyId),
       resolvePlanRights(plan.features),
     );
     return over.length > 0 ? `Dữ liệu dòng họ vượt giới hạn gói mới: ${over.join(', ')}.` : null;
@@ -273,26 +363,30 @@ export class PlanPaymentService {
   /**
    * Gives the family what a paid payment bought, inside the caller's transaction: a renewal adds
    * its period after the current end; another plan starts today at the price paid. Returns the
-   * new plan end date (null: the plan never expires).
+   * new plan end date (null: the plan never expires, or a sign-up, which changes nothing until the
+   * admin opens the family).
    */
   async apply(db: Prisma.TransactionClient, payment: PayableRecord): Promise<Date | null> {
+    if (payment.kind === PlanPaymentKind.SIGNUP) return null;
+    const familyId = payment.familyId;
+    if (!familyId) throw new BadRequestException('Dòng họ đã bị xóa nên không thể áp dụng.');
     if (payment.kind === PlanPaymentKind.RENEW) {
       const family = await db.family.findFirst({
-        where: { id: payment.familyId, deletedAt: null },
+        where: { id: familyId, deletedAt: null },
         select: { plan: { select: planRightsSelect } },
       });
       if (!family) throw new BadRequestException('Dòng họ đã bị xóa nên không thể áp dụng.');
       const months = resolvePlanRights(family.plan.features).durationMonths;
       // A plan that no longer expires has no period to add.
       if (months === null) return null;
-      return this.families.extendPlan(payment.familyId, payment.durationMonths ?? months, db);
+      return this.families.extendPlan(familyId, payment.durationMonths ?? months, db);
     }
     if (!payment.planId) {
       throw new BadRequestException(
         'Gói được mua đã bị xóa nên không thể áp dụng. Hãy từ chối thanh toán này.',
       );
     }
-    const family = await this.families.applyPlan(payment.familyId, payment.planId, db, {
+    const family = await this.families.applyPlan(familyId, payment.planId, db, {
       price: payment.amount,
       durationMonths: payment.durationMonths,
     });
@@ -300,7 +394,7 @@ export class PlanPaymentService {
     // a second time from the registrations list.
     await db.serviceRegistration.updateMany({
       where: {
-        familyId: payment.familyId,
+        familyId,
         planId: payment.planId,
         status: { in: [ServiceRegistrationStatus.NEW, ServiceRegistrationStatus.CONTACTED] },
       },
@@ -338,13 +432,17 @@ export class PlanPaymentService {
     };
   }
 
-  private async issue(familyId: string, terms: PaymentTerms, now: number): Promise<PaymentRecord> {
+  private async issue(
+    owner: PaymentOwner,
+    terms: PaymentTerms,
+    now: number,
+  ): Promise<PaymentRecord> {
     const prefix = this.accounts.codePrefix;
     for (let attempt = 0; attempt < CODE_ATTEMPTS; attempt += 1) {
       try {
         return await this.prisma.planPayment.create({
           data: {
-            familyId,
+            ...owner,
             code: generatePaymentCode(prefix),
             ...terms,
             expiresAt: new Date(now + OFFER_MS),
@@ -388,12 +486,15 @@ function toView(
   planExpiresAt: Date | null,
 ): PlanPaymentView {
   const now = new Date();
+  // A sign-up's period starts when the admin opens the family, so there is no date to promise.
   const preview =
-    payment.kind === PlanPaymentKind.RENEW
-      ? payment.durationMonths === null
-        ? null
-        : renewedExpiry(planExpiresAt, payment.durationMonths, now)
-      : planExpiry(payment.durationMonths, now, false);
+    payment.kind === PlanPaymentKind.SIGNUP
+      ? null
+      : payment.kind === PlanPaymentKind.RENEW
+        ? payment.durationMonths === null
+          ? null
+          : renewedExpiry(planExpiresAt, payment.durationMonths, now)
+        : planExpiry(payment.durationMonths, now, false);
   return {
     id: payment.id,
     code: payment.code,

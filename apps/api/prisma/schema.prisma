@@ -660,6 +660,8 @@ model ServiceRegistration {
   seenAt         DateTime?
   createdAt      DateTime                  @default(now())
   updatedAt      DateTime                  @updatedAt
+  /// The visitor's bank transfers for the plan (kind SIGNUP), offered right after the form.
+  payments       PlanPayment[]
 
   @@index([status, createdAt])
   @@index([planId])
@@ -744,51 +746,61 @@ enum PlanPaymentKind {
   RENEW
   /// Moves the family to another plan at that plan's price; the new period starts when it is paid.
   CHANGE
+  /// A visitor pays for a plan right after the sign-up form, before any family exists. Paying
+  /// changes nothing by itself: the admin opens the family on the plan paid for.
+  SIGNUP
 }
 
-// A clan head's bank transfer that renews the family plan or moves the family to another plan, paid
-// by VietQR and confirmed by the SePay webhook (or by the admin by hand). Tenant-owned. Plan name,
-// amount and period are copied when the code is issued, so the transfer always buys what was shown.
+// A bank transfer for a plan, paid by VietQR and confirmed by the SePay webhook (or by the admin by
+// hand): a clan head renewing or changing the family plan (tenant-owned, `familyId` set), or a
+// visitor paying for a sign-up (`registrationId` set, no family yet). Exactly one of the two is set.
+// Plan name, amount and period are copied when the code is issued, so the transfer always buys
+// what was shown.
 model PlanPayment {
-  id                 String             @id @default(uuid()) @db.Char(36)
-  familyId           String             @db.Char(36)
-  family             Family             @relation(fields: [familyId], references: [id], onDelete: Restrict)
+  id                 String               @id @default(uuid()) @db.Char(36)
+  /// RENEW and CHANGE: the family paying. Null for SIGNUP.
+  familyId           String?              @db.Char(36)
+  family             Family?              @relation(fields: [familyId], references: [id], onDelete: Restrict)
+  /// SIGNUP: the sign-up paid for. Null for RENEW and CHANGE.
+  registrationId     String?              @db.Char(36)
+  registration       ServiceRegistration? @relation(fields: [registrationId], references: [id], onDelete: Restrict)
   /// The transfer content the bank must carry, e.g. GPDD7K2M9QXA; unique across payments.
-  code               String             @unique @db.VarChar(24)
-  kind               PlanPaymentKind    @default(RENEW)
+  code               String               @unique @db.VarChar(24)
+  kind               PlanPaymentKind      @default(RENEW)
   /// The plan bought: the family's own plan for RENEW, the new plan for CHANGE.
-  planId             String?            @db.Char(36)
-  plan               PricingPlan?       @relation(fields: [planId], references: [id], onDelete: SetNull)
-  planName           String             @db.VarChar(60)
+  planId             String?              @db.Char(36)
+  plan               PricingPlan?         @relation(fields: [planId], references: [id], onDelete: SetNull)
+  planName           String               @db.VarChar(60)
   /// CHANGE only: the family's plan when the code was issued. The payment applies automatically
   /// only while the family is still on it.
-  fromPlanId         String?            @db.Char(36)
+  fromPlanId         String?              @db.Char(36)
   amount             Int
   /// Null: the plan bought never expires (a CHANGE to a plan without a duration).
-  durationMonths     Int?               @db.UnsignedSmallInt
-  status             PlanPaymentStatus  @default(PENDING)
+  durationMonths     Int?                 @db.UnsignedSmallInt
+  status             PlanPaymentStatus    @default(PENDING)
   /// The QR is offered until then; a transfer arriving later is still honoured.
   expiresAt          DateTime
   /// When the clan head said the money was sent but the plan did not change; the admin checks.
   reportedAt         DateTime?
   /// SePay's transaction id; unique so a resent webhook is applied once.
-  sepayTransactionId String?            @unique @db.VarChar(32)
+  sepayTransactionId String?              @unique @db.VarChar(32)
   /// The bank's transaction id the admin typed when confirming by hand; unique so one transfer
   /// never pays twice.
-  bankReference      String?            @unique @db.VarChar(100)
+  bankReference      String?              @unique @db.VarChar(100)
   paidAmount         Int?
   paidAt             DateTime?
   /// The plan end date the payment moved the family to; null when the plan never expires.
   extendedTo         DateTime?
   /// The platform admin who confirmed or rejected it by hand, with their note.
-  resolvedById       String?            @db.Char(36)
-  resolvedBy         User?              @relation("PlanPaymentResolvedBy", fields: [resolvedById], references: [id], onDelete: SetNull)
-  adminNote          String?            @db.VarChar(255)
-  createdAt          DateTime           @default(now())
-  updatedAt          DateTime           @updatedAt
+  resolvedById       String?              @db.Char(36)
+  resolvedBy         User?                @relation("PlanPaymentResolvedBy", fields: [resolvedById], references: [id], onDelete: SetNull)
+  adminNote          String?              @db.VarChar(255)
+  createdAt          DateTime             @default(now())
+  updatedAt          DateTime             @updatedAt
   transfers          SepayTransaction[]
 
   @@index([familyId, status])
+  @@index([registrationId])
   @@index([status, createdAt])
   @@index([planId])
   @@index([resolvedById])

@@ -1,3 +1,5 @@
+import type { PlanPayment, PlanPaymentStatus } from '@/types/family-plan';
+
 export type PricingPlanTone =
   'GOLD' | 'ASH' | 'SPROUT' | 'TURQUOISE' | 'AMETHYST' | 'BRONZE' | 'ONYX';
 
@@ -103,9 +105,19 @@ export type ServiceRegistration = {
   family: { name: string; slug: string; currentPlanName: string } | null;
   /** The family's plan when it sent the request; null for a sign-up or an older request. */
   fromPlanName: string | null;
+  /** The sign-up's latest bank transfer for the plan; null when none was offered. */
+  payment: {
+    status: PlanPaymentStatus;
+    amount: number;
+    paidAmount: number | null;
+    paidAt: string | null;
+  } | null;
   createdAt: string;
   updatedAt: string;
 };
+
+/** The sign-up just sent, with the transfer to make now (null: the admin follows up). */
+export type ServiceRegistrationCreated = { id: string; payment: PlanPayment | null };
 
 export type ServiceRegistrationInput = {
   planId: string;

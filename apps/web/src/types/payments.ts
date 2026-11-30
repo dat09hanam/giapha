@@ -33,6 +33,11 @@ export type PaymentAccountInput = {
   currentPassword: string;
 };
 
+/** Who a plan payment is for. */
+export type AdminPaymentPayer =
+  | { kind: 'FAMILY'; name: string; slug: string; deleted: boolean }
+  | { kind: 'SIGNUP'; name: string; phone: string; cancelled: boolean };
+
 export type AdminPlanPayment = {
   id: string;
   code: string;
@@ -43,7 +48,8 @@ export type AdminPlanPayment = {
   fromPlanName: string | null;
   amount: number;
   durationMonths: number | null;
-  family: { name: string; slug: string; deleted: boolean };
+  /** The family paying (renew, change) or the visitor who signed up (sign-up). */
+  payer: AdminPaymentPayer;
   expiresAt: string;
   reportedAt: string | null;
   paidAmount: number | null;
@@ -75,7 +81,8 @@ export type AdminSepayTransfer = {
   /** Why it waits for the admin. */
   note: string | null;
   paymentId: string | null;
-  familyName: string | null;
+  /** The family, or the visitor who signed up, the matched payment is for. */
+  payerName: string | null;
   resolvedAt: string | null;
   resolvedByName: string | null;
   createdAt: string;

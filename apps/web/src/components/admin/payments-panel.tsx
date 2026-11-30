@@ -102,8 +102,22 @@ function PaymentStatusPill({ payment }: { payment: AdminPlanPayment }) {
   return <Pill className={status.className}>{status.label}</Pill>;
 }
 
+/** The line under the payer's name: the family's address, or the visitor's phone. */
+function payerDetail(payer: AdminPlanPayment['payer']): string {
+  return payer.kind === 'FAMILY'
+    ? `/${payer.slug}${payer.deleted ? ' · đã xóa' : ''}`
+    : `Đăng ký mới · ${payer.phone}${payer.cancelled ? ' · đã hủy' : ''}`;
+}
+
 /** What the payment buys, e.g. "Gia hạn Gói Vàng · 1 năm" or "Gói Bạc → Gói Vàng". */
 function PurchaseLine({ payment }: { payment: AdminPlanPayment }) {
+  if (payment.kind === 'SIGNUP') {
+    return (
+      <p className="truncate font-medium text-wood-800">
+        Đăng ký “{payment.planName}” · {formatPlanDuration(payment.durationMonths).toLowerCase()}
+      </p>
+    );
+  }
   if (payment.kind === 'RENEW') {
     return (
       <p className="truncate font-medium text-wood-800">
@@ -197,7 +211,13 @@ function DecisionDialog({
             className={cn(!confirming && 'bg-red-700 text-white hover:bg-red-800')}
             disabled={saving}
           >
-            {saving ? 'Đang lưu…' : confirming ? 'Xác nhận & áp dụng gói' : 'Từ chối'}
+            {saving
+              ? 'Đang lưu…'
+              : confirming
+                ? payment.kind === 'SIGNUP'
+                  ? 'Xác nhận đã nhận tiền'
+                  : 'Xác nhận & áp dụng gói'
+                : 'Từ chối'}
           </Button>
         </>
       }
@@ -208,7 +228,8 @@ function DecisionDialog({
         onSubmit={(event) => void submit(event)}
       >
         <div className="rounded-xl border border-gold-500/30 bg-gold-50/70 px-4 py-3 text-sm">
-          <p className="font-semibold text-brand-900">{payment.family.name}</p>
+          <p className="font-semibold text-brand-900">{payment.payer.name}</p>
+          <p className="text-xs text-stone-500">{payerDetail(payment.payer)}</p>
           <PurchaseLine payment={payment} />
           <p className="mt-1 text-stone-600">
             {formatMoney(payment.amount)} · nội dung{' '}
@@ -218,10 +239,14 @@ function DecisionDialog({
         </div>
         <p className="text-sm leading-6 text-stone-600">
           {confirming
-            ? payment.kind === 'RENEW'
-              ? 'Gói của dòng họ được gia hạn thêm một kỳ ngay bây giờ. Chỉ xác nhận khi sao kê đã có khoản tiền này.'
-              : 'Dòng họ được chuyển sang gói mới ngay bây giờ, thời hạn tính từ hôm nay, với giá đã thanh toán. Chỉ xác nhận khi sao kê đã có khoản tiền này.'
-            : 'Mã thanh toán được đóng và gói của dòng họ không đổi. Dùng khi không thấy tiền về, hoặc khoản tiền đã được hoàn lại.'}
+            ? payment.kind === 'SIGNUP'
+              ? 'Đăng ký được ghi nhận đã thanh toán. Gia phả chưa được mở: hãy liên hệ khách và mở dòng họ trên gói này. Chỉ xác nhận khi sao kê đã có khoản tiền này.'
+              : payment.kind === 'RENEW'
+                ? 'Gói của dòng họ được gia hạn thêm một kỳ ngay bây giờ. Chỉ xác nhận khi sao kê đã có khoản tiền này.'
+                : 'Dòng họ được chuyển sang gói mới ngay bây giờ, thời hạn tính từ hôm nay, với giá đã thanh toán. Chỉ xác nhận khi sao kê đã có khoản tiền này.'
+            : payment.kind === 'SIGNUP'
+              ? 'Mã thanh toán được đóng. Dùng khi không thấy tiền về, hoặc khoản tiền đã được hoàn lại.'
+              : 'Mã thanh toán được đóng và gói của dòng họ không đổi. Dùng khi không thấy tiền về, hoặc khoản tiền đã được hoàn lại.'}
         </p>
         {confirming ? (
           <Field
@@ -309,7 +334,7 @@ export function PaymentsPanel({ initial }: { initial: AdminPaymentsOverview }) {
         (filter === 'ALL' || payment.status === filter) &&
         (!needle ||
           plain(
-            `${payment.code} ${payment.family.name} ${payment.family.slug} ${payment.planName} ${payment.bankReference ?? ''}`,
+            `${payment.code} ${payment.payer.name} ${payerDetail(payment.payer)} ${payment.planName} ${payment.bankReference ?? ''}`,
           ).includes(needle)),
     );
   }, [payments, filter, query]);
@@ -329,7 +354,7 @@ export function PaymentsPanel({ initial }: { initial: AdminPaymentsOverview }) {
       kind: 'success',
       message:
         saved.status === 'PAID'
-          ? `Đã xác nhận thanh toán của ${saved.family.name}.`
+          ? `Đã xác nhận thanh toán của ${saved.payer.name}.`
           : `Đã đóng mã ${saved.code}.`,
     });
     // The sidebar badge and the families list are read on the server.
@@ -356,7 +381,9 @@ export function PaymentsPanel({ initial }: { initial: AdminPaymentsOverview }) {
   }
 
   function actionsFor(payment: AdminPlanPayment) {
-    const canConfirm = payment.status !== 'PAID' && !payment.family.deleted;
+    // A sign-up confirmed by hand only records the money, so a cancelled one can still be settled.
+    const canConfirm =
+      payment.status !== 'PAID' && !(payment.payer.kind === 'FAMILY' && payment.payer.deleted);
     const canReject = payment.status === 'PENDING' || payment.status === 'REVIEW';
     return (
       <div className="flex items-center gap-1.5">
@@ -420,11 +447,8 @@ export function PaymentsPanel({ initial }: { initial: AdminPaymentsOverview }) {
               >
                 <div className="grid gap-3 md:grid-cols-[minmax(0,1.4fr)_minmax(0,1.2fr)_auto] md:items-center">
                   <div className="min-w-0">
-                    <p className="truncate font-semibold text-brand-950">{payment.family.name}</p>
-                    <p className="truncate text-xs text-stone-500">
-                      /{payment.family.slug}
-                      {payment.family.deleted ? ' · đã xóa' : ''}
-                    </p>
+                    <p className="truncate font-semibold text-brand-950">{payment.payer.name}</p>
+                    <p className="truncate text-xs text-stone-500">{payerDetail(payment.payer)}</p>
                     <div className="mt-1.5">
                       <PaymentStatusPill payment={payment} />
                     </div>
@@ -440,8 +464,9 @@ export function PaymentsPanel({ initial }: { initial: AdminPaymentsOverview }) {
                 </div>
                 {payment.reportedAt && payment.status === 'PENDING' ? (
                   <p className="text-xs leading-5 text-stone-600">
-                    Trưởng họ báo đã chuyển lúc {DATE_TIME.format(new Date(payment.reportedAt))}{' '}
-                    nhưng SePay chưa ghi nhận khoản nào mang mã này.
+                    {payment.payer.kind === 'FAMILY' ? 'Trưởng họ' : 'Khách đăng ký'} báo đã chuyển
+                    lúc {DATE_TIME.format(new Date(payment.reportedAt))} nhưng SePay chưa ghi nhận
+                    khoản nào mang mã này.
                   </p>
                 ) : null}
                 {transfers
@@ -459,7 +484,7 @@ export function PaymentsPanel({ initial }: { initial: AdminPaymentsOverview }) {
                 <div className="grid gap-3 md:grid-cols-[minmax(0,1.4fr)_minmax(0,1.2fr)_auto] md:items-center">
                   <div className="min-w-0">
                     <p className="truncate font-semibold text-brand-950">
-                      {transfer.familyName ?? 'Không rõ dòng họ'}
+                      {transfer.payerName ?? 'Không rõ người chuyển'}
                     </p>
                     <div className="mt-1.5">
                       <Pill className={TRANSFER_STATUS.REVIEW.className}>Giao dịch cần xử lý</Pill>
@@ -537,7 +562,7 @@ export function PaymentsPanel({ initial }: { initial: AdminPaymentsOverview }) {
                     <div className="grid gap-2 md:grid-cols-[minmax(0,1.2fr)_minmax(0,1.3fr)_minmax(0,0.8fr)_auto] md:items-center">
                       <div className="min-w-0">
                         <p className="truncate font-semibold text-brand-950">
-                          {payment.family.name}
+                          {payment.payer.name}
                         </p>
                         <p className="text-xs text-stone-500">
                           Tạo lúc {DATE_TIME.format(new Date(payment.createdAt))}
@@ -590,7 +615,7 @@ export function PaymentsPanel({ initial }: { initial: AdminPaymentsOverview }) {
                       {transfer.code}
                     </p>
                     <p className="truncate text-xs text-stone-500">
-                      {transfer.familyName ?? 'Không rõ dòng họ'}
+                      {transfer.payerName ?? 'Không rõ người chuyển'}
                     </p>
                   </div>
                   <p

@@ -4,9 +4,11 @@ import type {
   PricingPlanFeatureInput,
   PricingPlanInput,
   ServiceRegistration,
+  ServiceRegistrationCreated,
   ServiceRegistrationInput,
   ServiceRegistrationStatus,
 } from '@/types/pricing';
+import type { PlanPayment } from '@/types/family-plan';
 
 const API_URL = (process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4000/api').replace(/\/$/, '');
 
@@ -52,11 +54,38 @@ export function deletePricingPlan(id: string): Promise<void> {
   );
 }
 
-export function submitServiceRegistration(input: ServiceRegistrationInput): Promise<void> {
-  return apiFetch<void>(
+export function submitServiceRegistration(
+  input: ServiceRegistrationInput,
+): Promise<ServiceRegistrationCreated> {
+  return apiFetch<ServiceRegistrationCreated>(
     `${API_URL}/service-registrations`,
     { method: 'POST', headers: JSON_HEADERS, body: JSON.stringify(input) },
     'gửi đăng ký',
+  );
+}
+
+function signupPaymentUrl(registrationId: string, paymentId: string): string {
+  return `${API_URL}/service-registrations/${encodeURIComponent(registrationId)}/payments/${encodeURIComponent(paymentId)}`;
+}
+
+/** The sign-up transfer, polled by the form's payment step until the money arrives. */
+export function getSignupPayment(registrationId: string, paymentId: string): Promise<PlanPayment> {
+  return apiFetch<PlanPayment>(
+    signupPaymentUrl(registrationId, paymentId),
+    { headers: { Accept: 'application/json' }, cache: 'no-store' },
+    'kiểm tra thanh toán',
+  );
+}
+
+/** "Báo quản trị viên kiểm tra": the visitor sent the money but the step did not move on. */
+export function reportSignupPayment(
+  registrationId: string,
+  paymentId: string,
+): Promise<PlanPayment> {
+  return apiFetch<PlanPayment>(
+    `${signupPaymentUrl(registrationId, paymentId)}/report`,
+    { method: 'POST', headers: { Accept: 'application/json' } },
+    'báo quản trị viên kiểm tra',
   );
 }
 

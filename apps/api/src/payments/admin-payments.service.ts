@@ -3,13 +3,14 @@ import {
   PlanPaymentStatus,
   Prisma,
   SepayTransactionStatus,
+  ServiceRegistrationStatus,
   type PlanPaymentKind,
 } from '@prisma/client';
 
 import { PrismaService } from '../database/prisma.service.js';
 import { PaymentAccountService, type PaymentAccountView } from './payment-account.service.js';
 import type { ConfirmPlanPaymentDto, RejectPlanPaymentDto } from './plan-payment.dto.js';
-import { payableSelect, PlanPaymentService } from './plan-payment.service.js';
+import { payableSelect, payerOf, payerSelect, PlanPaymentService } from './plan-payment.service.js';
 
 /** How many of the latest payments and transfers the admin list shows besides open ones. */
 const RECENT_LIMIT = 200;
@@ -42,6 +43,7 @@ const adminPaymentSelect = {
   adminNote: true,
   createdAt: true,
   family: { select: { name: true, slug: true, deletedAt: true } },
+  registration: { select: { fullName: true, phone: true, status: true } },
   resolvedBy: { select: { displayName: true } },
 } satisfies Prisma.PlanPaymentSelect;
 
@@ -60,12 +62,17 @@ const adminTransferSelect = {
   paymentId: true,
   resolvedAt: true,
   createdAt: true,
-  payment: { select: { family: { select: { name: true } } } },
+  payment: { select: payerSelect },
   resolvedBy: { select: { displayName: true } },
 } satisfies Prisma.SepayTransactionSelect;
 
 type PaymentRow = Prisma.PlanPaymentGetPayload<{ select: typeof adminPaymentSelect }>;
 type TransferRow = Prisma.SepayTransactionGetPayload<{ select: typeof adminTransferSelect }>;
+
+/** Who a payment is for, as the admin list shows it. */
+export type AdminPaymentPayer =
+  | { kind: 'FAMILY'; name: string; slug: string; deleted: boolean }
+  | { kind: 'SIGNUP'; name: string; phone: string; cancelled: boolean };
 
 /** A plan payment as the platform admin sees it. */
 export type AdminPlanPayment = {
@@ -78,7 +85,8 @@ export type AdminPlanPayment = {
   fromPlanName: string | null;
   amount: number;
   durationMonths: number | null;
-  family: { name: string; slug: string; deleted: boolean };
+  /** The family paying (renew, change) or the visitor who signed up (sign-up). */
+  payer: AdminPaymentPayer;
   expiresAt: string;
   reportedAt: string | null;
   paidAmount: number | null;
@@ -106,7 +114,8 @@ export type AdminSepayTransfer = {
   status: SepayTransactionStatus;
   note: string | null;
   paymentId: string | null;
-  familyName: string | null;
+  /** The family, or the visitor who signed up, the matched payment is for. */
+  payerName: string | null;
   resolvedAt: string | null;
   resolvedByName: string | null;
   createdAt: string;
@@ -304,11 +313,7 @@ export class AdminPaymentsService {
       fromPlanName: row.fromPlanId ? (planNames.get(row.fromPlanId) ?? null) : null,
       amount: row.amount,
       durationMonths: row.durationMonths,
-      family: {
-        name: row.family.name,
-        slug: row.family.slug,
-        deleted: row.family.deletedAt !== null,
-      },
+      payer: payerView(row),
       expiresAt: row.expiresAt.toISOString(),
       reportedAt: iso(row.reportedAt),
       paidAmount: row.paidAmount,
@@ -321,6 +326,25 @@ export class AdminPaymentsService {
       createdAt: row.createdAt.toISOString(),
     }));
   }
+}
+
+function payerView(row: PaymentRow): AdminPaymentPayer {
+  if (row.family) {
+    return {
+      kind: 'FAMILY',
+      name: row.family.name,
+      slug: row.family.slug,
+      deleted: row.family.deletedAt !== null,
+    };
+  }
+  // Both relations restrict deletion, so a payment always has one; the fallback only keeps the
+  // list readable if the data were ever inconsistent.
+  return {
+    kind: 'SIGNUP',
+    name: row.registration?.fullName ?? 'Không rõ người đăng ký',
+    phone: row.registration?.phone ?? '',
+    cancelled: !row.registration || row.registration.status === ServiceRegistrationStatus.CANCELLED,
+  };
 }
 
 const REFERENCE_USED = 'Mã giao dịch ngân hàng này đã được dùng cho một thanh toán khác.';
@@ -352,7 +376,7 @@ function toTransfer(row: TransferRow): AdminSepayTransfer {
     status: row.status,
     note: row.note,
     paymentId: row.paymentId,
-    familyName: row.payment?.family.name ?? null,
+    payerName: payerOf(row.payment)?.name ?? null,
     resolvedAt: iso(row.resolvedAt),
     resolvedByName: row.resolvedBy?.displayName ?? null,
     createdAt: row.createdAt.toISOString(),

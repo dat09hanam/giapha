@@ -11,7 +11,7 @@ import { PlanPaymentKind, PlanPaymentStatus, Prisma, SepayTransactionStatus } fr
 import { AdminNotifyService, type AdminEvent } from '../admin-notify/admin-notify.service.js';
 import { PrismaService } from '../database/prisma.service.js';
 import { PaymentAccountService } from './payment-account.service.js';
-import { payableSelect, PlanPaymentService } from './plan-payment.service.js';
+import { payableSelect, payerOf, payerSelect, PlanPaymentService } from './plan-payment.service.js';
 import {
   findPaymentCode,
   isSepayAuthorized,
@@ -28,7 +28,8 @@ const NOT_PENDING: Record<Exclude<PlanPaymentStatus, 'PENDING'>, string> = {
 
 /**
  * Receives SePay's "money in" notice for the receiving bank account and pays the plan payment
- * named by the code in the transfer content.
+ * named by the code in the transfer content: a family's renewal or plan change, or a visitor's
+ * sign-up (marked paid for the admin, who then opens the family).
  *
  * Every transfer carrying one of our codes is recorded under SePay's unique id in the same
  * database transaction that applies it, so a resent notice is never applied twice. Money that
@@ -104,21 +105,16 @@ export class SepayWebhookService {
 
     const payment = await db.planPayment.findUnique({
       where: { code },
-      select: { ...payableSelect, status: true, family: { select: { name: true } } },
+      select: { ...payableSelect, ...payerSelect, status: true },
     });
+    const payer = payerOf(payment);
     const review = async (reason: string): Promise<AdminEvent> => {
       await db.sepayTransaction.update({
         where: { id: transferId },
         data: { note: reason.slice(0, 255), paymentId: payment?.id ?? null },
         select: { id: true },
       });
-      return {
-        kind: 'PAYMENT_REVIEW',
-        reason,
-        code,
-        amount,
-        familyName: payment?.family.name ?? null,
-      };
+      return { kind: 'PAYMENT_REVIEW', reason, code, amount, payer };
     };
     if (!payment) return review('Không tìm thấy mã thanh toán này.');
     if (payment.status !== PlanPaymentStatus.PENDING) return review(NOT_PENDING[payment.status]);
@@ -148,10 +144,19 @@ export class SepayWebhookService {
       data: { status: SepayTransactionStatus.APPLIED, paymentId: payment.id },
       select: { id: true },
     });
+    if (payer?.kind === 'SIGNUP') {
+      return {
+        kind: 'SIGNUP_PAID',
+        fullName: payer.name,
+        phone: payer.phone,
+        planName: payment.planName,
+        amount,
+      };
+    }
     return {
       kind: 'PLAN_PAID',
       change: payment.kind === PlanPaymentKind.CHANGE,
-      familyName: payment.family.name,
+      familyName: payer?.name ?? '',
       planName: payment.planName,
       amount,
       expiresAt: extendedTo,

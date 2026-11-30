@@ -54,6 +54,28 @@ const STATUSES: ReadonlyArray<{
 type Filter = ServiceRegistrationStatus | 'ALL';
 
 /** The plan a family request moves away from; an open request falls back to the live plan. */
+const SIGNUP_PAYMENT: Record<
+  NonNullable<ServiceRegistration['payment']>['status'],
+  { label: string; className: string }
+> = {
+  PENDING: { label: 'Chưa thanh toán', className: 'text-stone-500' },
+  PAID: { label: 'Đã thanh toán', className: 'font-semibold text-emerald-800' },
+  REVIEW: { label: 'Tiền về cần kiểm tra', className: 'font-semibold text-amber-800' },
+  REJECTED: { label: 'Mã thanh toán đã đóng', className: 'text-stone-500' },
+};
+
+/** Whether the visitor paid for the plan online, right after the form (see Thanh toán). */
+function SignupPaymentLine({ payment }: { payment: NonNullable<ServiceRegistration['payment']> }) {
+  const state = SIGNUP_PAYMENT[payment.status];
+  const amount = (payment.paidAmount ?? payment.amount).toLocaleString('vi-VN');
+  return (
+    <p className={cn('mt-0.5 truncate text-xs', state.className)}>
+      {state.label} · {amount}đ
+      {payment.paidAt ? ` · ${new Date(payment.paidAt).toLocaleDateString('vi-VN')}` : ''}
+    </p>
+  );
+}
+
 function fromPlanOf(entry: ServiceRegistration): string | null {
   if (entry.fromPlanName) return entry.fromPlanName;
   const open = entry.status === 'NEW' || entry.status === 'CONTACTED';
@@ -408,6 +430,7 @@ export function ServiceRegistrationsPanel({ initial }: { initial: ServiceRegistr
                       ) : (
                         <p className="truncate font-medium text-wood-800">{entry.planName}</p>
                       )}
+                      {entry.payment ? <SignupPaymentLine payment={entry.payment} /> : null}
                       {entry.ambassadorCode ? (
                         <p
                           className="mt-0.5 truncate text-xs text-stone-500"

@@ -1,6 +1,6 @@
 'use client';
 
-import { ArrowRight, CheckCircle2, Mail, Phone, UserRound } from 'lucide-react';
+import { ArrowRight, Check, CheckCircle2, Mail, Phone, UserRound } from 'lucide-react';
 import { useState, type FormEvent, type ReactNode } from 'react';
 
 import { AmbassadorCodeField } from '@/components/ambassador/ambassador-code-field';
@@ -12,9 +12,10 @@ import { submitServiceRegistration } from '@/lib/pricing-api';
 import { formatPlanPrice } from '@/lib/pricing-plans';
 import { formatPhone, phoneDigits } from '@/lib/phone';
 import { SITE_POLICY_LINKS } from '@/lib/site-contact';
-import type { PricingPlan } from '@/types/pricing';
+import type { PricingPlan, ServiceRegistrationCreated } from '@/types/pricing';
 
 import styles from './pricing.module.css';
+import { SignupPaymentStep } from './signup-payment-step';
 
 function PolicyLink({ href, children }: { href: string; children: ReactNode }) {
   if (href === '#' || href === '') return <span className={styles.policy}>{children}</span>;
@@ -25,6 +26,36 @@ function PolicyLink({ href, children }: { href: string; children: ReactNode }) {
   );
 }
 
+/** "1 Thông tin đăng ký → 2 Thanh toán", shown for a plan that is paid online. */
+function Steps({ paying }: { paying: boolean }) {
+  const steps = [
+    { label: 'Thông tin đăng ký', state: paying ? 'done' : 'current' },
+    { label: 'Thanh toán', state: paying ? 'current' : 'next' },
+  ] as const;
+  return (
+    <ol className={styles.steps} aria-label="Các bước đăng ký">
+      {steps.map((step, index) => (
+        <li
+          key={step.label}
+          className={styles.step}
+          data-state={step.state}
+          aria-current={step.state === 'current' ? 'step' : undefined}
+        >
+          <span className={styles.stepNumber} aria-hidden="true">
+            {step.state === 'done' ? <Check size={14} strokeWidth={2.6} /> : index + 1}
+          </span>
+          <span className="truncate">{step.label}</span>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+/**
+ * The public sign-up form. Step 1 sends the visitor's details (the admin is told at once); for a
+ * paid plan with online payment on, step 2 shows the VietQR transfer and follows it until SePay
+ * reports the money. Otherwise, or when the visitor pays later, the admin follows up by phone.
+ */
 export function PlanRegistrationDialog({
   plan,
   onClose,
@@ -39,22 +70,23 @@ export function PlanRegistrationDialog({
   const [agreed, setAgreed] = useState(false);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [sent, setSent] = useState(false);
+  const [created, setCreated] = useState<ServiceRegistrationCreated | null>(null);
 
   async function submit(event: FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault();
     setError(null);
     setSending(true);
     try {
-      await submitServiceRegistration({
-        planId: plan.id,
-        fullName,
-        email: email.trim() || undefined,
-        phone: phoneDigits(phone),
-        ambassadorCode: ambassadorCode || undefined,
-        agreed,
-      });
-      setSent(true);
+      setCreated(
+        await submitServiceRegistration({
+          planId: plan.id,
+          fullName,
+          email: email.trim() || undefined,
+          phone: phoneDigits(phone),
+          ambassadorCode: ambassadorCode || undefined,
+          agreed,
+        }),
+      );
     } catch (caught: unknown) {
       setError(getApiErrorMessage(caught, 'gửi đăng ký'));
     } finally {
@@ -65,6 +97,10 @@ export function PlanRegistrationDialog({
   const price =
     formatPlanPrice(plan.price) +
     (plan.price > 0 && plan.billingPeriod ? `/${plan.billingPeriod}` : '');
+  const payment = created?.payment ?? null;
+  // The steps are shown while a payment step may follow: a paid plan, before the answer says
+  // otherwise (online payment off), and during the payment itself.
+  const showSteps = plan.price > 0 && (created === null || payment !== null);
 
   return (
     <ScrollDialog
@@ -80,9 +116,19 @@ export function PlanRegistrationDialog({
       }
       onClose={onClose}
       busy={sending}
+      size={payment ? 'lg' : 'md'}
     >
+      {showSteps ? <Steps paying={payment !== null} /> : null}
       <div className={styles.formCard}>
-        {sent ? (
+        {created && payment ? (
+          <SignupPaymentStep
+            registrationId={created.id}
+            initial={payment}
+            name={fullName.trim() || 'bạn'}
+            phone={phone}
+            onClose={onClose}
+          />
+        ) : created ? (
           <div className={styles.thanks} role="status">
             <CheckCircle2 size={44} strokeWidth={1.6} aria-hidden="true" />
             <h3>Đã gửi đăng ký</h3>
@@ -170,7 +216,8 @@ export function PlanRegistrationDialog({
             ) : null}
             <button type="submit" className={styles.submit} disabled={sending}>
               {sending ? <InlineLoader className="size-4" /> : null}
-              Gửi thông tin
+              {/* A paid plan goes on to the payment step; a free one is simply sent. */}
+              {showSteps ? 'Tiếp theo' : 'Gửi thông tin'}
               {sending ? null : <ArrowRight size={18} aria-hidden="true" />}
             </button>
           </form>

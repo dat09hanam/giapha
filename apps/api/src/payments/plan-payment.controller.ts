@@ -52,7 +52,7 @@ export class PlanPaymentController {
     @Param('paymentId', ParseUUIDPipe) paymentId: string,
     @Req() request: AuthRequest,
   ): Promise<PlanPaymentView> {
-    return this.payments.get(familyIdOf(request), paymentId);
+    return this.payments.get({ familyId: familyIdOf(request) }, paymentId);
   }
 
   /** "Đã chuyển nhưng chưa thấy kích hoạt": asks the admin to check the transfer by hand. */
@@ -64,7 +64,7 @@ export class PlanPaymentController {
     @Param('paymentId', ParseUUIDPipe) paymentId: string,
     @Req() request: AuthRequest,
   ): Promise<PlanPaymentView> {
-    return this.payments.report(familyIdOf(request), paymentId);
+    return this.payments.report({ familyId: familyIdOf(request) }, paymentId);
   }
 }
 
