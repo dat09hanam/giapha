@@ -4,6 +4,7 @@ import type {
   AdminSepayTransfer,
   PaymentAccount,
   PaymentAccountInput,
+  VietQrBank,
 } from '@/types/payments';
 
 const API_URL = (process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4000/api').replace(/\/$/, '');
@@ -42,6 +43,16 @@ export function resolveSepayTransfer(transferId: string): Promise<AdminSepayTran
     {},
     'đánh dấu giao dịch đã xử lý',
   );
+}
+
+/** The VietQR bank directory, served and cached by the API. */
+export async function getVietQrBanks(): Promise<VietQrBank[]> {
+  const { banks } = await apiFetch<{ banks: VietQrBank[] }>(
+    `${API_URL}/admin/payments/banks`,
+    { credentials: 'include', headers: { Accept: 'application/json' } },
+    'tải danh sách ngân hàng',
+  );
+  return banks;
 }
 
 export function savePaymentAccount(input: PaymentAccountInput): Promise<PaymentAccount> {

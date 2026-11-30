@@ -25,7 +25,10 @@ handed back instead of a new one. `GET .../payments/:paymentId` is polled by the
 `POST .../payments/:paymentId/report` ("Báo quản trị viên kiểm tra") stamps `reportedAt` once and
 tells the admin. The receiving account is the single `PaymentAccount` row the admin saves on the
 "Thanh toán" tab (re-entering their password); the `SEPAY_BANK` / `SEPAY_ACCOUNT_*` variables are the
-fallback while no row exists. Online payment is offered only when an account exists and
+fallback while no row exists. The admin picks the bank from the VietQR directory
+(`GET /api/admin/payments/banks`, fetched by the API from `api.vietqr.io` and cached for a day, the
+last good list served while VietQR is down); the bank's short name (e.g. `BIDV`) is what is stored
+and put in the QR. Online payment is offered only when an account exists and
 `SEPAY_WEBHOOK_API_KEY` is set; otherwise a plan change stays a request to the admin.
 
 `POST /api/payments/sepay/webhook` is public but requires SePay's

@@ -11,6 +11,7 @@ import { PlanPaymentController } from './plan-payment.controller.js';
 import { PlanPaymentService } from './plan-payment.service.js';
 import { SepayWebhookController } from './sepay-webhook.controller.js';
 import { SepayWebhookService } from './sepay-webhook.service.js';
+import { VietQrBanksService } from './vietqr-banks.service.js';
 
 /**
  * Plan payments by VietQR bank transfer, confirmed by the SePay webhook or by the platform admin:
@@ -24,6 +25,7 @@ import { SepayWebhookService } from './sepay-webhook.service.js';
     PaymentAccountService,
     SepayWebhookService,
     AdminPaymentsService,
+    VietQrBanksService,
     AuthThrottleGuard,
   ],
   exports: [PlanPaymentService],

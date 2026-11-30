@@ -32,6 +32,7 @@ import {
   UpdatePaymentAccountDto,
 } from './plan-payment.dto.js';
 /* eslint-enable @typescript-eslint/consistent-type-imports */
+import { VietQrBanksService, type VietQrBank } from './vietqr-banks.service.js';
 
 /** The platform admin's "Thanh toán" tab: plan payments, SePay transfers, receiving account. */
 @Controller('admin/payments')
@@ -40,12 +41,20 @@ export class AdminPaymentsController {
   constructor(
     @Inject(AdminPaymentsService) private readonly payments: AdminPaymentsService,
     @Inject(PaymentAccountService) private readonly accounts: PaymentAccountService,
+    @Inject(VietQrBanksService) private readonly vietQrBanks: VietQrBanksService,
   ) {}
 
   @Get()
   @Header('Cache-Control', 'no-store')
   overview(): Promise<AdminPaymentsOverview> {
     return this.payments.overview();
+  }
+
+  /** The VietQR bank directory for the receiving-account picker. */
+  @Get('banks')
+  @Header('Cache-Control', 'private, max-age=3600')
+  async banks(): Promise<{ banks: VietQrBank[] }> {
+    return { banks: await this.vietQrBanks.list() };
   }
 
   @Post(':paymentId/confirm')

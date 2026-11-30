@@ -39,11 +39,14 @@ export class RejectPlanPaymentDto {
 }
 
 export class UpdatePaymentAccountDto {
-  /** VietQR bank code or BIN, e.g. MBBank, VCB or 970422. */
+  /**
+   * The bank as VietQR names it: the picker sends the short name (e.g. Vietcombank, MBBank, BIDV;
+   * a few contain a space, e.g. "BNP HN"). A VietQR code or BIN (VCB, 970422) is accepted too.
+   */
   @Transform(trimmed)
   @IsString()
-  @Matches(/^[A-Za-z0-9]{2,20}$/, {
-    message: 'Mã ngân hàng theo VietQR gồm 2–20 chữ hoặc số, ví dụ MBBank, VCB hoặc 970422.',
+  @Matches(/^(?=.{2,20}$)[A-Za-z0-9]+(?: [A-Za-z0-9]+)*$/, {
+    message: 'Hãy chọn ngân hàng trong danh sách.',
   })
   bank!: string;
 

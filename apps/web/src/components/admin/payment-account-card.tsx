@@ -1,9 +1,10 @@
 'use client';
 
-import { Building2, CreditCard, KeyRound, Landmark, PencilLine, UserRound } from 'lucide-react';
+import { CreditCard, KeyRound, Landmark, PencilLine, UserRound } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 
 import { SectionCard } from '@/components/admin/admin-layout';
+import { BankSelect } from '@/components/admin/bank-select';
 import { Field } from '@/components/auth/form-fields';
 import { Button } from '@/components/ui/button';
 import { Presence } from '@/components/ui/presence';
@@ -56,6 +57,10 @@ function AccountDialog({
 
   async function submit(event: FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault();
+    if (!bank.trim()) {
+      setError('Hãy chọn ngân hàng của tài khoản nhận tiền.');
+      return;
+    }
     setError(null);
     setSaving(true);
     try {
@@ -95,24 +100,15 @@ function AccountDialog({
         onSubmit={(event) => void submit(event)}
       >
         <p className="rounded-xl bg-amber-50 px-3 py-2.5 text-sm leading-6 text-amber-950">
-          Mọi mã QR thanh toán mới sẽ chuyển tiền vào tài khoản này. Tài khoản phải là tài khoản đã
-          liên kết với SePay, nếu không hệ thống sẽ không tự nhận ra tiền về.
+          Mọi mã QR thanh toán mới sẽ chuyển tiền vào số tài khoản này. Nếu dùng tài khoản ảo (VA)
+          của SePay, hãy chọn ngân hàng của VA và nhập số VA dành riêng cho Gia Phả (không nhập tài
+          khoản chính). Tài khoản hoặc VA phải đã liên kết với SePay, nếu không hệ thống sẽ không tự
+          nhận ra tiền về.
         </p>
-        <Field
-          id="payment-account-bank"
-          label="Mã ngân hàng (VietQR)"
-          icon={<Building2 />}
-          value={bank}
-          onChange={(event) => setBank(event.target.value)}
-          required
-          pattern="[A-Za-z0-9]{2,20}"
-          maxLength={20}
-          placeholder="MBBank, VCB, 970422…"
-          autoComplete="off"
-        />
+        <BankSelect value={bank} onChange={setBank} />
         <Field
           id="payment-account-number"
-          label="Số tài khoản"
+          label="Số tài khoản hoặc số VA"
           icon={<CreditCard />}
           value={accountNumber}
           onChange={(event) => setAccountNumber(event.target.value.toUpperCase())}
@@ -132,6 +128,18 @@ function AccountDialog({
           maxLength={100}
           placeholder="NGUYEN VAN A"
           autoComplete="off"
+        />
+        {/*
+          The browser fills the saved admin login into the text field just before a password, which
+          would be "Chủ tài khoản". This hidden username field takes that fill instead; it is never read.
+        */}
+        <input
+          type="text"
+          name="username"
+          autoComplete="username"
+          tabIndex={-1}
+          aria-hidden="true"
+          className="sr-only"
         />
         <Field
           id="payment-account-password"
@@ -210,7 +218,11 @@ export function PaymentAccountCard({ initial }: { initial: PaymentAccount }) {
             Cách cài đặt trên my.sepay.vn
           </summary>
           <ol className="mt-3 grid list-decimal gap-2 pl-5 leading-6">
-            <li>Liên kết tài khoản ngân hàng nhận tiền ở trên với SePay.</li>
+            <li>
+              Liên kết tài khoản ngân hàng nhận tiền với SePay. Nếu tài khoản đó đã dùng cho dự án
+              khác, tạo thêm một VA riêng cho Gia Phả (Ngân hàng → chi tiết tài khoản → Thêm VA) và
+              nhập số VA ở trên.
+            </li>
             <li>
               <strong>Công ty → Cấu hình chung → Cấu trúc mã thanh toán</strong>: tiền tố{' '}
               <code className="rounded bg-gold-100 px-1 font-mono">{account.codePrefix}</code>, hậu

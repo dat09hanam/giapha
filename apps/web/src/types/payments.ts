@@ -15,6 +15,17 @@ export type PaymentAccount = {
   codePrefix: string;
 };
 
+/** A bank in the VietQR directory, listed by the receiving-account picker. */
+export type VietQrBank = {
+  /** The 6-digit NAPAS BIN. */
+  bin: string;
+  /** VietQR's bank code, e.g. VCB. */
+  code: string;
+  /** The everyday name, e.g. Vietcombank; this is the value saved for the account. */
+  shortName: string;
+  name: string;
+};
+
 export type PaymentAccountInput = {
   bank: string;
   accountNumber: string;
