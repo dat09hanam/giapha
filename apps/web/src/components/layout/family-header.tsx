@@ -574,15 +574,18 @@ export function FamilyHeader({
           ) : null}
         </nav>
 
-        <div className="relative grid gap-2 border-t border-white/10 p-3">
+        <div className="relative grid min-w-0 grid-cols-1 gap-2 border-t border-white/10 p-3">
           {viewer ? (
             <>
-              <div className="flex items-center gap-2.5 rounded-xl bg-black/15 p-2 ring-1 ring-inset ring-white/10">
+              <div className="flex min-w-0 items-center gap-2.5 rounded-xl bg-black/15 p-2 ring-1 ring-inset ring-white/10">
                 <span className="grid size-9 shrink-0 place-items-center rounded-full bg-gold-50 text-brand-700 ring-1 ring-gold-300/50">
                   <UserRound className="size-[18px]" aria-hidden="true" />
                 </span>
                 <span className="min-w-0 flex-1 leading-tight">
-                  <span className="block truncate text-sm font-semibold" title={viewer.displayName}>
+                  <span
+                    className="line-clamp-2 break-words text-sm font-semibold leading-snug"
+                    title={viewer.displayName}
+                  >
                     {viewer.displayName}
                   </span>
                   <span className="block text-xs text-gold-100/70">
