@@ -14,6 +14,9 @@ import { formatPhone, phoneDigits } from '@/lib/phone';
 import { SITE_POLICY_LINKS } from '@/lib/site-contact';
 import type { PricingPlan, ServiceRegistrationCreated } from '@/types/pricing';
 
+import { EMPTY_FAMILY_SIGNUP } from '@/components/auth/family-signup-fields';
+
+import { FreeSignupSteps, type FreeSignupStage } from './free-signup-steps';
 import styles from './pricing.module.css';
 import { SignupPaymentStep } from './signup-payment-step';
 
@@ -26,12 +29,12 @@ function PolicyLink({ href, children }: { href: string; children: ReactNode }) {
   );
 }
 
-/** "1 Thông tin đăng ký → 2 Thanh toán", shown for a plan that is paid online. */
-function Steps({ paying }: { paying: boolean }) {
-  const steps = [
-    { label: 'Thông tin đăng ký', state: paying ? 'done' : 'current' },
-    { label: 'Thanh toán', state: paying ? 'current' : 'next' },
-  ] as const;
+/** The dialog's two steps, e.g. "1 Thông tin đăng ký → 2 Thanh toán"; `current` is 0 or 1. */
+function Steps({ labels, current }: { labels: readonly [string, string]; current: 0 | 1 }) {
+  const steps = labels.map((label, index) => ({
+    label,
+    state: index < current ? 'done' : index === current ? 'current' : 'next',
+  }));
   return (
     <ol className={styles.steps} aria-label="Các bước đăng ký">
       {steps.map((step, index) => (
@@ -52,17 +55,25 @@ function Steps({ paying }: { paying: boolean }) {
 }
 
 /**
- * The public sign-up form. Step 1 sends the visitor's details (the admin is told at once); for a
- * paid plan with online payment on, step 2 shows the VietQR transfer and follows it until SePay
- * reports the money. Otherwise, or when the visitor pays later, the admin follows up by phone.
+ * The public sign-up form, opened by choosing any plan. Step 1 sends the visitor's details (the
+ * admin is told at once); for a paid plan with online payment on, step 2 shows the VietQR transfer
+ * and follows it until SePay reports the money. Otherwise, or when the visitor pays later, the admin
+ * follows up by phone. The self-service plan instead takes the family's details, then signs up
+ * with Google and opens the family at once (see `FreeSignupSteps`).
  */
 export function PlanRegistrationDialog({
   plan,
+  selfService = false,
   onClose,
 }: {
   plan: PricingPlan;
+  /** The plan the admin marked for Google self-service sign-up. */
+  selfService?: boolean;
   onClose: () => void;
 }) {
+  const [freeStage, setFreeStage] = useState<FreeSignupStage>('details');
+  const [freeDetails, setFreeDetails] = useState(EMPTY_FAMILY_SIGNUP);
+  const [freeBusy, setFreeBusy] = useState(false);
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
   const [phone, setPhone] = useState('');
@@ -115,12 +126,29 @@ export function PlanRegistrationDialog({
         </>
       }
       onClose={onClose}
-      busy={sending}
+      busy={sending || freeBusy}
       size={payment ? 'lg' : 'md'}
     >
-      {showSteps ? <Steps paying={payment !== null} /> : null}
+      {selfService ? (
+        freeStage === 'done' ? null : (
+          <Steps
+            labels={['Thông tin dòng họ', 'Đăng ký bằng Google']}
+            current={freeStage === 'google' ? 1 : 0}
+          />
+        )
+      ) : showSteps ? (
+        <Steps labels={['Thông tin đăng ký', 'Thanh toán']} current={payment ? 1 : 0} />
+      ) : null}
       <div className={styles.formCard}>
-        {created && payment ? (
+        {selfService ? (
+          <FreeSignupSteps
+            stage={freeStage}
+            onStage={setFreeStage}
+            details={freeDetails}
+            onDetails={setFreeDetails}
+            onBusy={setFreeBusy}
+          />
+        ) : created && payment ? (
           <SignupPaymentStep
             registrationId={created.id}
             initial={payment}
