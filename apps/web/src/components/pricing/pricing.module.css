@@ -86,7 +86,8 @@
     0 18px 36px -28px rgb(74 46 18 / 55%);
 }
 
-.card[data-tone='GOLD'] {
+.card[data-tone='GOLD'],
+.planOption[data-tone='GOLD'] {
   --tone: #b8892f;
   --tone-deep: #85601c;
   --tone-soft: #f8eed6;
@@ -94,35 +95,40 @@
 }
 
 /* Light tones keep the chosen colour for borders and marks; --tone-deep carries the text. */
-.card[data-tone='ASH'] {
+.card[data-tone='ASH'],
+.planOption[data-tone='ASH'] {
   --tone: #94a3b8;
   --tone-deep: #475569;
   --tone-soft: #f1f5f9;
   --tone-line: #cbd5e1;
 }
 
-.card[data-tone='SPROUT'] {
+.card[data-tone='SPROUT'],
+.planOption[data-tone='SPROUT'] {
   --tone: #4ade80;
   --tone-deep: #166534;
   --tone-soft: #ecfdf3;
   --tone-line: #bbf7d0;
 }
 
-.card[data-tone='TURQUOISE'] {
+.card[data-tone='TURQUOISE'],
+.planOption[data-tone='TURQUOISE'] {
   --tone: #06b6d4;
   --tone-deep: #0e7490;
   --tone-soft: #ecfeff;
   --tone-line: #a5f3fc;
 }
 
-.card[data-tone='AMETHYST'] {
+.card[data-tone='AMETHYST'],
+.planOption[data-tone='AMETHYST'] {
   --tone: #7c3aed;
   --tone-deep: #5b21b6;
   --tone-soft: #f3eefe;
   --tone-line: #d8c8fb;
 }
 
-.card[data-tone='BRONZE'] {
+.card[data-tone='BRONZE'],
+.planOption[data-tone='BRONZE'] {
   --tone: #78350f;
   --tone-deep: #5a270b;
   --tone-soft: #f7ede4;
@@ -130,7 +136,8 @@
 }
 
 /* Onyx pairs near-black with a gold-leaf frame. */
-.card[data-tone='ONYX'] {
+.card[data-tone='ONYX'],
+.planOption[data-tone='ONYX'] {
   --tone: #111827;
   --tone-deep: #111827;
   --tone-soft: #f4f1e8;
@@ -833,4 +840,161 @@ a.policy:hover {
 .later:focus-visible {
   outline: 3px solid #1f4a3b;
   outline-offset: 2px;
+}
+
+/* "Tạo gia phả" opens the sign-up at this step: the plans on sale as one-tap rows. */
+.planOptions {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.planOption {
+  --tone: #9a6a3a;
+  --tone-deep: #6b4423;
+  --tone-soft: #f6ecdc;
+  --tone-line: #e3cfae;
+
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr) 18px;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 12px 14px;
+  border: 1px solid var(--tone-line);
+  border-radius: 12px;
+  background: #fffdf9;
+  color: #2c221e;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    border-color 0.2s ease,
+    box-shadow 0.2s ease,
+    transform 0.2s ease;
+}
+
+.planOptionFeatured {
+  border-color: var(--tone);
+}
+
+/* The plan already picked, when the visitor comes back to change it. */
+.planOption[aria-pressed='true'] {
+  border-color: var(--tone);
+  background: var(--tone-soft);
+  box-shadow: inset 0 0 0 1px var(--tone);
+}
+
+@media (hover: hover) {
+  .planOption:hover {
+    border-color: var(--tone);
+    box-shadow: 0 14px 26px -20px rgb(74 46 18 / 70%);
+    transform: translateY(-1px);
+  }
+}
+
+.planOption:focus-visible {
+  outline: 3px solid #1f4a3b;
+  outline-offset: 2px;
+}
+
+.planOptionEmblem {
+  display: grid;
+  width: 44px;
+  height: 44px;
+  place-items: center;
+  border: 2px solid var(--tone);
+  border-radius: 999px;
+  background: var(--tone-soft);
+  color: var(--tone-deep);
+  box-shadow: inset 0 0 0 3px #fffdf9;
+}
+
+.planOptionBody {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.planOptionHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+}
+
+.planOptionName {
+  font-family: var(--font-display);
+  font-size: 17px;
+  font-weight: 700;
+  line-height: 1.3;
+}
+
+.planOptionBadge {
+  padding: 2px 7px;
+  border-radius: 4px;
+  background: #a3201b;
+  color: #fff;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.planOptionPrice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 8px;
+  color: var(--tone-deep);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.planOptionPrice strong {
+  font-family: var(--font-display);
+  font-size: 17px;
+}
+
+.planOptionPrice s {
+  color: #8a5a4a;
+  font-weight: 500;
+  text-decoration-color: #c2410c;
+}
+
+.planOptionSummary {
+  display: -webkit-box;
+  overflow: hidden;
+  color: #6f6258;
+  font-size: 13px;
+  line-height: 1.45;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.planOptionArrow {
+  color: var(--tone-deep);
+}
+
+.pickerState {
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+  padding: 18px 4px;
+  color: #6f6258;
+  font-size: 15px;
+  line-height: 1.6;
+  text-align: center;
+}
+
+.pickerState p {
+  margin: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .planOption {
+    transition: none;
+  }
 }

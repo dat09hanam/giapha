@@ -13,8 +13,8 @@ import {
 } from 'lucide-react';
 
 import { ArticleCard } from '@/components/articles/article-card';
+import { CreateFamilyLink } from '@/components/pricing/create-family-link';
 import { PricingTable } from '@/components/pricing/pricing-table';
-import { ContactLink } from '@/components/social/contact-link';
 import { SITE_BRAND } from '@/lib/site-brand';
 import { cn } from '@/lib/utils';
 import type { ArticleSummary } from '@/types/article';
@@ -181,9 +181,9 @@ export function HomeLanding({
             <Link className={styles.primary} href="/gia-pha-mau">
               Xem gia phả mẫu <ArrowRight size={18} aria-hidden="true" />
             </Link>
-            <ContactLink className={styles.secondary}>
+            <CreateFamilyLink className={styles.secondary}>
               <PhoneCall size={17} aria-hidden="true" /> Đăng ký cho dòng họ
-            </ContactLink>
+            </CreateFamilyLink>
           </div>
           <ul className={styles.heroPerks}>
             {heroPerks.map((perk) => (

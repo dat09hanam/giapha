@@ -18,6 +18,15 @@ const API_URL = (process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4000/api')
 
 const JSON_HEADERS = { Accept: 'application/json', 'Content-Type': 'application/json' };
 
+/** The plans on sale, for the sign-up dialog opened outside the home page's price table. */
+export function getActivePricingPlans(): Promise<PricingPlan[]> {
+  return apiFetch<PricingPlan[]>(
+    `${API_URL}/pricing-plans`,
+    { headers: { Accept: 'application/json' }, cache: 'no-store' },
+    'tải bảng giá dịch vụ',
+  );
+}
+
 export function createPricingPlan(input: PricingPlanInput): Promise<PricingPlan> {
   return apiFetch<PricingPlan>(
     `${API_URL}/pricing-plans`,

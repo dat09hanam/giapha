@@ -1,10 +1,19 @@
 'use client';
 
 import Link from 'next/link';
-import { BookOpen, Clock, HandHeart, Mail, MapPin, Phone, UsersRound } from 'lucide-react';
+import {
+  BookOpen,
+  Clock,
+  HandHeart,
+  Mail,
+  MapPin,
+  Phone,
+  SquarePen,
+  UsersRound,
+} from 'lucide-react';
 
+import { CreateFamilyLink } from '@/components/pricing/create-family-link';
 import { ContactLink } from '@/components/social/contact-link';
-import { RingingPhone } from '@/components/social/ringing-phone';
 import { useSiteContact } from '@/components/social/site-contact-provider';
 import { FacebookIcon, TiktokIcon, YoutubeIcon, ZaloIcon } from '@/components/social/social-icons';
 import { LogoMark } from '@/components/layout/logo-mark';
@@ -41,13 +50,11 @@ export function HomeFooter() {
       <section className={styles.footerCta} aria-labelledby="footer-cta-title">
         <span className={styles.footerOrnament} aria-hidden="true" />
         <h2 id="footer-cta-title">Bắt đầu hành trình gìn giữ cội nguồn</h2>
-        <p>
-          Liên hệ để được tạo gia phả cho dòng họ, hoặc đăng nhập để vào không gian của dòng họ bạn.
-        </p>
+        <p>Đăng ký tạo gia phả cho dòng họ, hoặc đăng nhập để vào không gian của dòng họ bạn.</p>
         <div className={styles.footerActions}>
-          <ContactLink className={styles.footerPrimary}>
-            Tạo gia phả <RingingPhone size={18} />
-          </ContactLink>
+          <CreateFamilyLink className={styles.footerPrimary}>
+            Tạo gia phả <SquarePen size={18} aria-hidden="true" />
+          </CreateFamilyLink>
           <Link className={styles.footerSecondary} href="/login">
             Đăng nhập
           </Link>
@@ -111,7 +118,7 @@ export function HomeFooter() {
               <Link href="/dai-su">Đại Sứ Đời Đời</Link>
               <a href={SITE_POLICY_LINKS.privacy}>Chính sách bảo mật</a>
               <a href={SITE_POLICY_LINKS.terms}>Quy định sử dụng</a>
-              <a href="#lien-he">Liên hệ</a>
+              <ContactLink>Liên hệ</ContactLink>
             </nav>
           </div>
 

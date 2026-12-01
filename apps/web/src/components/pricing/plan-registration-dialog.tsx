@@ -25,10 +25,11 @@ import { formatPlanPrice } from '@/lib/pricing-plans';
 import { phoneDigits } from '@/lib/phone';
 import type { PricingPlan, ServiceRegistrationCreated } from '@/types/pricing';
 
+import { PlanPicker, useActivePricingPlans } from './plan-picker';
 import styles from './pricing.module.css';
 import { SignupPaymentStep } from './signup-payment-step';
 
-type Stage = 'details' | 'finish';
+type Stage = 'plan' | 'details' | 'finish';
 
 /** The dialog's steps, e.g. "1 Thông tin đăng ký → 2 Thanh toán". */
 function Steps({ labels, current }: { labels: readonly string[]; current: number }) {
@@ -61,28 +62,34 @@ function Steps({ labels, current }: { labels: readonly string[]; current: number
  *    while the admin follows up.
  * A free plan needs Google and opens the family at once; a paid plan's Google is optional and its
  * family is opened once the money arrives (see `SignupPaymentStep`).
+ * Opened without a `plan` (the "Tạo gia phả" buttons), a first step lists the plans on sale.
  */
 export function PlanRegistrationDialog({
-  plan,
+  plan: presetPlan,
   onClose,
 }: {
-  plan: PricingPlan;
+  /** Chosen on the price table; omitted, the visitor picks one in the dialog first. */
+  plan?: PricingPlan;
   onClose: () => void;
 }) {
   const router = useRouter();
-  const free = plan.price === 0;
-  const [stage, setStage] = useState<Stage>('details');
+  const picksPlan = !presetPlan;
+  const plans = useActivePricingPlans(picksPlan);
+  const [plan, setPlan] = useState<PricingPlan | null>(presetPlan ?? null);
+  const free = plan?.price === 0;
+  const [stage, setStage] = useState<Stage>(picksPlan ? 'plan' : 'details');
   const [details, setDetails] = useState(EMPTY_FAMILY_SIGNUP);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [registered, setRegistered] = useState<ServiceRegistrationCreated | null>(null);
   const [opened, setOpened] = useState<GoogleSignupResult | null>(null);
-  // Linked in step 1 (required for a free plan); sent with the sign-up.
+  // Linked on the details step (required for a free plan); sent with the sign-up.
   const [google, setGoogle] = useState<{ credential: string; email: string } | null>(null);
 
   /** Validates step 1 and sends it, through Google when an account was linked. */
   function submit(event: FormEvent<HTMLFormElement>): void {
     event.preventDefault();
+    if (!plan) return;
     if (!details.deathAnniversary) {
       setError('Hãy chọn ngày giỗ họ.');
       return;
@@ -91,13 +98,13 @@ export function PlanRegistrationDialog({
       setError('Gói miễn phí cần liên kết tài khoản Google của Trưởng họ.');
       return;
     }
-    void run(() => (google ? withGoogle(google.credential) : register()));
+    void run(() => (google ? withGoogle(plan, google.credential) : register(plan)));
   }
 
   /** Sends the sign-up, with the Google account when one was linked, and moves to payment. */
-  async function register(credential?: string): Promise<void> {
+  async function register(chosen: PricingPlan, credential?: string): Promise<void> {
     const input = {
-      planId: plan.id,
+      planId: chosen.id,
       familyName: details.name.trim(),
       deathAnniversary: details.deathAnniversary,
       ancestryOrigin: details.ancestryOrigin.trim() || undefined,
@@ -142,20 +149,26 @@ export function PlanRegistrationDialog({
     setGoogle({ credential, email: account.email });
   }
 
-  async function withGoogle(credential: string): Promise<void> {
-    if (!free) return register(credential);
+  async function withGoogle(chosen: PricingPlan, credential: string): Promise<void> {
+    if (chosen.price > 0) return register(chosen, credential);
     // A free plan opens at once with the Google account checked when it was linked.
     setOpened(
-      await signUpWithGoogle({ ...toGoogleSignupInput(credential, details), planId: plan.id }),
+      await signUpWithGoogle({ ...toGoogleSignupInput(credential, details), planId: chosen.id }),
     );
     setStage('finish');
   }
 
-  const price =
-    formatPlanPrice(plan.price) +
-    (plan.price > 0 && plan.billingPeriod ? `/${plan.billingPeriod}` : '');
+  const price = plan
+    ? formatPlanPrice(plan.price) +
+      (plan.price > 0 && plan.billingPeriod ? `/${plan.billingPeriod}` : '')
+    : '';
   const payment = registered?.payment ?? null;
-  const stepIndex = stage === 'details' ? 0 : 1;
+  const stepLabels = [
+    ...(picksPlan ? ['Chọn gói'] : []),
+    'Thông tin đăng ký',
+    free ? 'Hoàn tất' : 'Thanh toán',
+  ];
+  const stepIndex = (picksPlan ? 1 : 0) + (stage === 'plan' ? -1 : stage === 'details' ? 0 : 1);
   const familyName = details.name.trim();
 
   return (
@@ -166,20 +179,32 @@ export function PlanRegistrationDialog({
         </>
       }
       subtitle={
-        <>
-          Gói <strong>{plan.name}</strong> · {price}
-        </>
+        plan && stage !== 'plan' ? (
+          <>
+            Gói <strong>{plan.name}</strong> · {price}
+          </>
+        ) : (
+          'Chọn gói phù hợp với dòng họ để bắt đầu'
+        )
       }
       onClose={onClose}
       busy={busy}
       size={payment ? 'lg' : 'md'}
     >
-      <Steps
-        labels={['Thông tin đăng ký', plan.price > 0 ? 'Thanh toán' : 'Hoàn tất']}
-        current={stepIndex}
-      />
+      <Steps labels={stepLabels} current={stepIndex} />
       <div className={styles.formCard}>
-        {stage === 'details' ? (
+        {stage === 'plan' || !plan ? (
+          <PlanPicker
+            list={plans.list}
+            chosenId={plan?.id ?? null}
+            onRetry={plans.reload}
+            onPick={(picked) => {
+              setPlan(picked);
+              setError(null);
+              setStage('details');
+            }}
+          />
+        ) : stage === 'details' ? (
           <form className={styles.scrollForm} onSubmit={submit}>
             <h3 className={styles.formHeading}>
               <span className={styles.cloud} aria-hidden="true" />
@@ -239,6 +264,19 @@ export function PlanRegistrationDialog({
               {free ? 'Tạo gia phả' : 'Tiếp tục thanh toán'}
               {busy ? null : <ArrowRight size={18} aria-hidden="true" />}
             </button>
+            {picksPlan && !registered ? (
+              <button
+                type="button"
+                className={styles.later}
+                disabled={busy}
+                onClick={() => {
+                  setError(null);
+                  setStage('plan');
+                }}
+              >
+                Chọn gói khác
+              </button>
+            ) : null}
           </form>
         ) : opened ? (
           <FamilySignupCreated

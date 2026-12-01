@@ -4,7 +4,7 @@ import { ArrowRight, PhoneCall } from 'lucide-react';
 import Link from 'next/link';
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 
-import { ContactLink } from '@/components/social/contact-link';
+import { CreateFamilyLink } from '@/components/pricing/create-family-link';
 import { cn } from '@/lib/utils';
 
 import { featureGroups, features } from './home-content';
@@ -192,9 +192,9 @@ export function FeatureShowcase() {
           <Link className={styles.ctaPrimary} href="/gia-pha-mau">
             Xem gia phả mẫu <ArrowRight size={16} aria-hidden="true" />
           </Link>
-          <ContactLink className={styles.ctaSecondary}>
+          <CreateFamilyLink className={styles.ctaSecondary}>
             <PhoneCall size={15} aria-hidden="true" /> Đăng ký cho dòng họ
-          </ContactLink>
+          </CreateFamilyLink>
         </div>
       </aside>
     </div>

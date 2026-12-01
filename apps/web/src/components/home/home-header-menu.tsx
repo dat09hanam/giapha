@@ -11,13 +11,13 @@ import {
   LayoutGrid,
   Menu,
   Network,
+  SquarePen,
   Tag,
   UserRound,
   X,
 } from 'lucide-react';
 
-import { ContactLink } from '@/components/social/contact-link';
-import { RingingPhone } from '@/components/social/ringing-phone';
+import { CreateFamilyLink } from '@/components/pricing/create-family-link';
 
 import styles from './home.module.css';
 
@@ -87,10 +87,13 @@ export function HomeHeaderMenu({ onHomePage = true }: { onHomePage?: boolean }) 
             <span>{label}</span>
           </a>
         ))}
-        <ContactLink href={linkHref('#lien-he', onHomePage)} onOpen={() => setMenuOpen(false)}>
-          <RingingPhone size={22} strokeWidth={1.7} />
+        <CreateFamilyLink
+          href={linkHref('#bang-gia', onHomePage)}
+          onOpen={() => setMenuOpen(false)}
+        >
+          <SquarePen size={22} strokeWidth={1.7} aria-hidden="true" />
           <span>Tạo gia phả</span>
-        </ContactLink>
+        </CreateFamilyLink>
       </nav>
       <div className={styles.headerActions}>
         <Link href="/login" className={styles.loginAction} aria-label="Đăng nhập">
