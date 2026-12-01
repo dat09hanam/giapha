@@ -133,15 +133,57 @@ function useIsBrowser(): boolean {
 
 export const HighlightedPersonContext = createContext<string | null>(null);
 
+/** "Tính xưng hô" picking people on the tree: who is first and second, and whether a tap picks. */
+export type KinshipPicks = { picking: boolean; order: ReadonlyMap<string, 1 | 2> };
+
+export const KinshipPickContext = createContext<KinshipPicks | null>(null);
+
+/**
+ * The frame and number on a card picked for "Tính xưng hô". Sized from the card, so it still
+ * reads when the whole tree is zoomed out to fit the screen.
+ */
+function KinshipPickMark({ number, width }: { number: 1 | 2; width: number }) {
+  const ring = Math.max(4, Math.round(width * 0.03));
+  const badge = Math.round(width * 0.22);
+  return (
+    <>
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute rounded-2xl border-brand-600 bg-brand-500/15 shadow-[0_0_28px_6px_rgba(139,40,37,0.45)]"
+        style={{ inset: -ring * 2, borderWidth: ring }}
+      />
+      <span
+        aria-hidden="true"
+        className="pointer-events-none absolute z-10 grid place-items-center rounded-full bg-brand-700 font-bold leading-none text-white"
+        style={{
+          left: -badge / 2,
+          top: -badge / 2,
+          width: badge,
+          height: badge,
+          fontSize: Math.round(badge * 0.55),
+          boxShadow: `0 0 0 ${Math.max(3, Math.round(badge * 0.1))}px #fff, 0 8px 16px -4px rgb(0 0 0 / 35%)`,
+        }}
+      >
+        {number}
+      </span>
+    </>
+  );
+}
+
 const hiddenHandle = '!size-1 !min-h-0 !min-w-0 !border-0 !bg-transparent';
 
 export function PersonCard({
   data,
   highlighted = false,
+  picked,
+  title = 'Xem thông tin',
   children,
 }: {
   data: PersonFlowNode['data'];
   highlighted?: boolean;
+  /** Numbered when chosen as the first or second person for "Tính xưng hô". */
+  picked?: 1 | 2;
+  title?: string;
   children?: ReactNode;
 }) {
   const hasCrest = data.generation === 2 || data.generation === 3;
@@ -192,7 +234,7 @@ export function PersonCard({
     <div
       className="relative cursor-pointer transition hover:-translate-y-0.5 hover:brightness-105"
       style={{ width: data.width, height: data.height }}
-      title="Xem thông tin"
+      title={title}
     >
       {highlighted ? (
         <div
@@ -200,6 +242,7 @@ export function PersonCard({
           className="pointer-events-none absolute -inset-3 animate-pulse rounded-2xl border-4 border-amber-400 bg-amber-300/25 shadow-[0_0_32px_8px_rgba(251,191,36,0.75)]"
         />
       ) : null}
+      {picked ? <KinshipPickMark number={picked} width={data.width} /> : null}
       {hasCrest ? (
         // eslint-disable-next-line @next/next/no-img-element
         <img
@@ -249,9 +292,15 @@ export function PersonCard({
 
 export function PersonNode({ id, data }: NodeProps<PersonFlowNode>) {
   const highlighted = useContext(HighlightedPersonContext) === id;
+  const kinship = useContext(KinshipPickContext);
   const bottomHandleStyle = { bottom: cardBottomGap(data) };
   return (
-    <PersonCard data={data} highlighted={highlighted}>
+    <PersonCard
+      data={data}
+      highlighted={highlighted}
+      picked={kinship?.order.get(id)}
+      title={kinship?.picking ? 'Chọn người này' : undefined}
+    >
       <Handle id="parent-target" type="target" position={Position.Top} className={hiddenHandle} />
       <Handle id="spouse-target" type="target" position={Position.Left} className={hiddenHandle} />
       <Handle id="spouse-source" type="source" position={Position.Right} className={hiddenHandle} />

@@ -1,215 +1,265 @@
 'use client';
 
-import { ArrowUpDown, ChevronRight, Info } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import {
+  ArrowUpDown,
+  ChevronRight,
+  Heart,
+  Info,
+  Network,
+  RefreshCw,
+  UserRound,
+  X,
+} from 'lucide-react';
 
 import { findKinship, type KinshipGraph } from '@/lib/kinship';
 import { displayPersonName } from '@/lib/person-name';
 import type { PersonSearchEntry } from '@/lib/person-search';
-import { PersonSearch } from '@/components/tree/person-search';
 import { ScrollDialog } from '@/components/ui/scroll-dialog';
+import { cn } from '@/lib/utils';
+
+import styles from './kinship-dialog.module.css';
+
+export type KinshipSlot = 'from' | 'to';
+
+const SLOT_LABELS: Record<KinshipSlot, string> = {
+  from: 'Người thứ nhất',
+  to: 'Người thứ hai',
+};
 
 function PersonSlot({
+  number,
   label,
   entry,
-  entries,
-  autoFocus,
-  onChange,
+  onRepick,
 }: {
+  number: 1 | 2;
   label: string;
-  entry: PersonSearchEntry | undefined;
-  entries: PersonSearchEntry[];
-  autoFocus: boolean;
-  onChange: (personId: string | null) => void;
+  entry: PersonSearchEntry;
+  onRepick: () => void;
 }) {
+  const personName = displayPersonName(entry.person.name);
   return (
-    <div className="grid gap-1.5">
-      <span className="text-xs font-medium text-stone-500">{label}</span>
-      {entry ? (
-        <div className="flex items-center gap-3 rounded-xl border border-amber-900/15 bg-white px-3 py-2">
-          <div className="min-w-0 flex-1">
-            <p className="truncate font-semibold text-stone-900">
-              {displayPersonName(entry.person.name)}
-            </p>
-            <p className="truncate text-xs text-stone-500">
-              Đời {entry.generation} · {entry.lifespan}
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={() => onChange(null)}
-            className="shrink-0 rounded-lg px-2.5 py-1 text-sm font-medium text-amber-800 hover:bg-amber-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-700"
-          >
-            Đổi
-          </button>
+    <div className={styles.slot}>
+      <span className={styles.slotTab}>
+        <UserRound size={14} aria-hidden="true" />
+        {label}
+      </span>
+      <div className={styles.slotCard}>
+        <span className={styles.number} aria-hidden="true">
+          {number}
+        </span>
+        <div className="min-w-0">
+          <p className={styles.slotName} title={personName}>
+            {personName}
+          </p>
+          <p className={styles.slotMeta}>
+            Đời {entry.generation} · {entry.lifespan}
+          </p>
         </div>
-      ) : (
-        <PersonSearch
-          tone="light"
-          label={label}
-          entries={entries}
-          autoFocus={autoFocus}
-          onSelect={onChange}
-          onClear={() => onChange(null)}
-        />
-      )}
+        <button
+          type="button"
+          onClick={onRepick}
+          aria-label={`Chọn lại ${label.toLowerCase()} trên cây`}
+          className={styles.repick}
+        >
+          Chọn lại
+          <RefreshCw size={14} aria-hidden="true" />
+        </button>
+      </div>
     </div>
   );
 }
 
+/**
+ * Shown over the tree while "Tính xưng hô" waits for a tap on a person card; the result dialog
+ * opens once both people are chosen.
+ */
+export function KinshipPickBanner({
+  slot,
+  otherName,
+  sameTapped,
+  onCancel,
+}: {
+  slot: KinshipSlot;
+  /** The person already in the other slot, if any. */
+  otherName: string | null;
+  /** The last tap hit the person already in the other slot. */
+  sameTapped: boolean;
+  onCancel: () => void;
+}) {
+  const otherLabel = SLOT_LABELS[slot === 'from' ? 'to' : 'from'];
+  return (
+    <div
+      role="status"
+      className="absolute left-3 right-16 top-3 z-10 mx-auto flex max-w-md items-center gap-3 rounded-xl bg-white/95 px-3 py-2 shadow-lg ring-1 ring-gold-500/45 backdrop-blur-sm"
+    >
+      <span
+        aria-hidden="true"
+        className="grid size-8 shrink-0 place-items-center rounded-full bg-brand-700 text-sm font-bold text-white"
+      >
+        {slot === 'from' ? 1 : 2}
+      </span>
+      <div className="min-w-0 flex-1">
+        <p className="truncate text-sm font-semibold text-stone-900">
+          Chọn {SLOT_LABELS[slot].toLowerCase()}
+        </p>
+        <p className={cn('line-clamp-2 text-xs', sameTapped ? 'text-brand-700' : 'text-stone-500')}>
+          {sameTapped
+            ? `Đây là ${otherLabel.toLowerCase()}, hãy chọn người khác.`
+            : otherName
+              ? `${otherLabel}: ${otherName}`
+              : 'Nhấn vào thẻ của một người trên gia phả.'}
+        </p>
+      </div>
+      <button
+        type="button"
+        onClick={onCancel}
+        className="inline-flex shrink-0 items-center gap-1 rounded-lg px-2 py-1.5 text-sm font-medium text-stone-600 hover:bg-stone-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-700"
+      >
+        <X className="size-4" aria-hidden="true" />
+        Hủy
+      </button>
+    </div>
+  );
+}
+
+/** The result for two people picked on the tree: how each addresses the other, and why. */
 export function KinshipDialog({
-  entries,
   graph,
-  initialFromId,
+  from,
+  to,
+  onRepick,
+  onSwap,
   onClose,
 }: {
-  entries: PersonSearchEntry[];
   graph: KinshipGraph;
-  initialFromId: string | null;
+  from: PersonSearchEntry;
+  to: PersonSearchEntry;
+  onRepick: (slot: KinshipSlot) => void;
+  onSwap: () => void;
   onClose: () => void;
 }) {
-  const [fromId, setFromId] = useState<string | null>(initialFromId);
-  const [toId, setToId] = useState<string | null>(null);
-  const entriesById = useMemo(
-    () => new Map(entries.map((entry) => [entry.person.id, entry])),
-    [entries],
-  );
-  const from = fromId ? entriesById.get(fromId) : undefined;
-  const to = toId ? entriesById.get(toId) : undefined;
-
-  const forward = from && to ? findKinship(graph, from.person.id, to.person.id) : null;
-  const backward = from && to ? findKinship(graph, to.person.id, from.person.id) : null;
+  const forward = findKinship(graph, from.person.id, to.person.id);
+  const backward = findKinship(graph, to.person.id, from.person.id);
   const notes = [...new Set([...(forward?.notes ?? []), ...(backward?.notes ?? [])])];
   const name = (id: string): string => {
     const person = graph.byId.get(id);
     return person ? displayPersonName(person.name) : '';
   };
 
+  const rows =
+    forward && backward
+      ? [
+          {
+            speaker: from.person.id,
+            listener: to.person.id,
+            call: forward.term,
+            self: backward.term,
+          },
+          {
+            speaker: to.person.id,
+            listener: from.person.id,
+            call: backward.term,
+            self: forward.term,
+          },
+        ]
+      : [];
+
   return (
-    <ScrollDialog title="Tính xưng hô" onClose={onClose}>
-      <div className="grid gap-5">
-        <div className="grid gap-2">
-          <PersonSlot
-            label="Người thứ nhất"
-            entry={from}
-            entries={entries}
-            autoFocus={!from}
-            onChange={setFromId}
-          />
-          <div className="flex justify-center">
-            <button
-              type="button"
-              onClick={() => {
-                setFromId(toId);
-                setToId(fromId);
-              }}
-              disabled={!from && !to}
-              aria-label="Đổi chỗ hai người"
-              className="grid size-8 place-items-center rounded-full border border-amber-900/15 bg-white text-amber-800 hover:bg-amber-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-700 disabled:opacity-40"
-            >
-              <ArrowUpDown className="size-4" aria-hidden="true" />
-            </button>
-          </div>
-          <PersonSlot
-            label="Người thứ hai"
-            entry={to}
-            entries={entries}
-            autoFocus={Boolean(from) && !to}
-            onChange={setToId}
-          />
+    <ScrollDialog
+      title={<span className="text-brand-700">Tính xưng hô</span>}
+      subtitle="Giữa hai người trong gia phả"
+      size="lg"
+      onClose={onClose}
+    >
+      <div className={styles.root}>
+        <PersonSlot
+          number={1}
+          label={SLOT_LABELS.from}
+          entry={from}
+          onRepick={() => onRepick('from')}
+        />
+        <div className={styles.swapRow}>
+          <button
+            type="button"
+            onClick={onSwap}
+            aria-label="Đổi chỗ hai người"
+            title="Đổi chỗ hai người"
+            className={styles.swap}
+          >
+            <ArrowUpDown size={17} aria-hidden="true" />
+          </button>
         </div>
+        <PersonSlot number={2} label={SLOT_LABELS.to} entry={to} onRepick={() => onRepick('to')} />
 
-        {from && to ? (
-          from.person.id === to.person.id ? (
-            <p className="rounded-xl bg-stone-100 px-4 py-3 text-sm text-stone-600">
-              Hai lựa chọn là cùng một người.
+        {forward && backward ? (
+          <section className={styles.root} aria-live="polite">
+            <p className={styles.verdict}>
+              <Heart size={22} fill="currentColor" aria-hidden="true" />
+              <span>
+                <strong>{name(to.person.id)}</strong> là{' '}
+                <strong className={styles.relation}>{forward.relation}</strong> của{' '}
+                <strong>{name(from.person.id)}</strong>.
+              </span>
             </p>
-          ) : forward && backward ? (
-            <section className="grid gap-4" aria-live="polite">
-              <p className="text-base leading-7 text-stone-700">
-                <strong className="text-stone-900">{name(to.person.id)}</strong> là{' '}
-                <strong className="text-brand-700">{forward.relation}</strong> của{' '}
-                <strong className="text-stone-900">{name(from.person.id)}</strong>.
-              </p>
 
-              <dl className="grid gap-2 text-sm">
-                {[
-                  {
-                    speaker: from.person.id,
-                    listener: to.person.id,
-                    call: forward.term,
-                    self: backward.term,
-                  },
-                  {
-                    speaker: to.person.id,
-                    listener: from.person.id,
-                    call: backward.term,
-                    self: forward.term,
-                  },
-                ].map((row) => (
-                  <div
-                    key={row.speaker}
-                    className="rounded-xl border border-amber-900/10 bg-amber-50/60 px-4 py-3"
-                  >
-                    <dt className="text-xs text-stone-500">
+            <dl className={styles.addressGrid}>
+              {rows.map((row) => (
+                <div key={row.speaker} className={styles.addressCard}>
+                  <dt>
+                    <UserRound size={15} aria-hidden="true" />
+                    <span className="min-w-0">
                       {name(row.speaker)} nói với {name(row.listener)}
-                    </dt>
-                    <dd className="mt-0.5 text-stone-800">
-                      Gọi là <strong className="text-brand-700">{row.call}</strong>, xưng{' '}
-                      <strong className="text-brand-700">{row.self}</strong>
-                    </dd>
-                  </div>
-                ))}
-              </dl>
+                    </span>
+                  </dt>
+                  <dd>
+                    Gọi là <strong>{row.call}</strong>, xưng <strong>{row.self}</strong>
+                  </dd>
+                </div>
+              ))}
+            </dl>
 
-              <div className="grid gap-1.5">
-                <span className="text-xs font-medium text-stone-500">Đường quan hệ</span>
-                <ol className="flex flex-wrap items-center gap-1 text-sm">
-                  {forward.path.map((id, index) => (
-                    <li key={id} className="flex items-center gap-1">
-                      {index > 0 ? (
-                        <ChevronRight className="size-3.5 text-stone-400" aria-hidden="true" />
-                      ) : null}
+            <div className={styles.path}>
+              <h3 className={styles.pathTitle}>
+                <Network size={17} aria-hidden="true" />
+                Đường quan hệ
+              </h3>
+              <ol className={styles.pathList}>
+                {forward.path.map((id, index) => {
+                  const ancestor = id === forward.commonAncestorId;
+                  return (
+                    <li key={id}>
+                      {index > 0 ? <ChevronRight size={14} aria-hidden="true" /> : null}
                       <span
-                        className={
-                          'rounded-full px-2.5 py-1 ' +
-                          (id === forward.commonAncestorId
-                            ? 'bg-amber-800 text-amber-50'
-                            : 'bg-stone-100 text-stone-700')
-                        }
-                        title={
-                          id === forward.commonAncestorId ? 'Tổ tiên chung gần nhất' : undefined
-                        }
+                        className={cn(styles.chip, ancestor && styles.ancestor)}
+                        title={ancestor ? 'Tổ tiên chung gần nhất' : undefined}
                       >
                         {name(id)}
                       </span>
                     </li>
-                  ))}
-                </ol>
-                {forward.commonAncestorId ? (
-                  <p className="text-xs text-stone-500">
-                    Tổ tiên chung gần nhất: {name(forward.commonAncestorId)}
-                  </p>
-                ) : null}
-              </div>
+                  );
+                })}
+              </ol>
+            </div>
 
-              {notes.map((note) => (
-                <p
-                  key={note}
-                  className="flex gap-2 rounded-xl bg-amber-100/70 px-3 py-2 text-xs leading-5 text-amber-950"
-                >
-                  <Info className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
-                  {note}
-                </p>
-              ))}
-            </section>
-          ) : (
-            <p className="rounded-xl bg-stone-100 px-4 py-3 text-sm text-stone-600">
-              Chưa tìm thấy quan hệ huyết thống hay hôn nhân giữa hai người trên cây gia phả.
-            </p>
-          )
+            {forward.commonAncestorId ? (
+              <p className={styles.footnote}>
+                <Info size={15} aria-hidden="true" />
+                Tổ tiên chung gần nhất: {name(forward.commonAncestorId)}
+              </p>
+            ) : null}
+
+            {notes.map((note) => (
+              <p key={note} className={styles.note}>
+                <Info size={15} aria-hidden="true" />
+                {note}
+              </p>
+            ))}
+          </section>
         ) : (
-          <p className="text-sm text-stone-500">Chọn hai người để xem cách xưng hô.</p>
+          <p className={styles.empty}>
+            Chưa tìm thấy quan hệ huyết thống hay hôn nhân giữa hai người trên cây gia phả.
+          </p>
         )}
       </div>
     </ScrollDialog>

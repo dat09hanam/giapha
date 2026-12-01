@@ -1,0 +1,354 @@
+/* "Tính xưng hô": oxblood and gold-leaf cards on the scroll's paper. */
+.root {
+  --ink: #2c221e;
+  --muted: #6f6258;
+  --oxblood: #7a1c1c;
+  --oxblood-deep: #5c1212;
+  --gold: #c5a059;
+  --gold-line: rgb(214 184 135 / 75%);
+  --cream: #fffaf0;
+  --cream-deep: #f6e7cd;
+
+  display: grid;
+  gap: 14px;
+  color: var(--ink);
+}
+
+/* One person: a tab with the slot's name sitting on the card. */
+.slot {
+  display: grid;
+  justify-items: start;
+}
+
+.slotTab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: 10px;
+  padding: 4px 14px 3px 10px;
+  border: 1px solid var(--gold-line);
+  border-bottom: 0;
+  border-radius: 10px 10px 0 0;
+  background: var(--cream-deep);
+  color: #4f3b2c;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.slotTab svg {
+  color: var(--oxblood);
+}
+
+.slotCard {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 12px 12px 12px 14px;
+  border: 1px solid var(--gold-line);
+  border-radius: 14px;
+  background: #fffdf8;
+  box-shadow: 0 10px 22px -20px rgb(74 46 18 / 70%);
+}
+
+.number {
+  display: grid;
+  width: 34px;
+  height: 34px;
+  place-items: center;
+  border-radius: 999px;
+  background: radial-gradient(circle at 35% 30%, #a3302a, var(--oxblood) 60%, var(--oxblood-deep));
+  color: #fff;
+  font-family: var(--font-display);
+  font-size: 16px;
+  font-weight: 700;
+  box-shadow:
+    0 0 0 2px #fffdf8,
+    0 0 0 3px var(--gold);
+}
+
+.slotName {
+  margin: 0;
+  overflow: hidden;
+  font-family: var(--font-display);
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 1.3;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.slotMeta {
+  margin: 2px 0 0;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 13px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.repick {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 11px;
+  border: 1px solid rgb(122 28 28 / 45%);
+  border-radius: 999px;
+  background: #fffdf8;
+  color: var(--oxblood);
+  font: inherit;
+  font-size: 13.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background-color 0.2s ease,
+    border-color 0.2s ease;
+}
+
+.repick:hover {
+  border-color: var(--oxblood);
+  background: #faf0ee;
+}
+
+/* The swap button between the two people, on a gold rule. */
+.swapRow {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-block: -4px;
+}
+
+.swapRow::before,
+.swapRow::after {
+  flex: 1;
+  height: 1px;
+  content: '';
+}
+
+.swapRow::before {
+  background: linear-gradient(90deg, transparent, var(--gold));
+}
+
+.swapRow::after {
+  background: linear-gradient(90deg, var(--gold), transparent);
+}
+
+.swap {
+  display: grid;
+  width: 36px;
+  height: 36px;
+  place-items: center;
+  border: 1px solid var(--gold);
+  border-radius: 999px;
+  background: #fffdf8;
+  color: var(--oxblood);
+  box-shadow: 0 0 0 3px rgb(255 253 248 / 90%);
+  cursor: pointer;
+  transition: background-color 0.2s ease;
+}
+
+.swap:hover {
+  background: var(--cream-deep);
+}
+
+.repick:focus-visible,
+.swap:focus-visible {
+  outline: 3px solid var(--oxblood);
+  outline-offset: 2px;
+}
+
+/* "B là … của A." */
+.verdict {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin: 0;
+  padding: 14px 16px;
+  border: 1px solid var(--gold-line);
+  border-radius: 14px;
+  background: linear-gradient(180deg, #fdf3e1, var(--cream));
+  font-size: 16px;
+  line-height: 1.55;
+}
+
+.verdict > svg {
+  flex: none;
+  color: var(--oxblood);
+}
+
+.verdict strong {
+  font-weight: 700;
+}
+
+.relation {
+  color: var(--oxblood);
+}
+
+/* How each one addresses the other. */
+.addressGrid {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+}
+
+@media (min-width: 640px) {
+  .addressGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.addressCard {
+  display: grid;
+  gap: 6px;
+  padding: 12px 14px;
+  border: 1px solid var(--gold-line);
+  border-radius: 14px;
+  background: var(--cream);
+}
+
+.addressCard dt {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  color: #4f3b2c;
+  font-size: 13px;
+}
+
+.addressCard dt svg {
+  flex: none;
+  color: var(--oxblood);
+}
+
+.addressCard dd {
+  margin: 0;
+  font-size: 16px;
+  text-align: center;
+}
+
+.addressCard dd strong {
+  color: var(--oxblood);
+  font-weight: 700;
+}
+
+/* The chain of people from the first to the second. */
+.path {
+  display: grid;
+  gap: 10px;
+}
+
+.pathTitle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.pathTitle svg {
+  color: var(--oxblood);
+}
+
+.pathList {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.pathList li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.pathList li > svg {
+  color: #a08868;
+}
+
+.chip {
+  padding: 5px 13px;
+  border: 1px solid var(--gold-line);
+  border-radius: 999px;
+  background: #fbf1df;
+  font-size: 13.5px;
+}
+
+.ancestor {
+  padding: 7px 16px;
+  border: 2px solid var(--gold);
+  background: linear-gradient(180deg, #8f2620, var(--oxblood-deep));
+  color: #fff;
+  font-family: var(--font-display);
+  font-size: 15px;
+  font-weight: 700;
+  box-shadow: 0 6px 14px -8px rgb(92 18 18 / 80%);
+}
+
+.footnote,
+.note {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.footnote {
+  color: var(--muted);
+}
+
+.footnote svg,
+.note svg {
+  flex: none;
+  margin-top: 2px;
+}
+
+.note {
+  padding: 9px 12px;
+  border: 1px solid #e8d7a8;
+  border-radius: 12px;
+  background: #f8eed6;
+  color: #5d451f;
+}
+
+.empty {
+  margin: 0;
+  padding: 14px 16px;
+  border: 1px dashed var(--gold-line);
+  border-radius: 14px;
+  background: var(--cream);
+  color: var(--muted);
+  font-size: 14px;
+  text-align: center;
+}
+
+@media (max-width: 420px) {
+  .slotCard {
+    gap: 10px;
+    padding: 10px;
+  }
+
+  .slotName {
+    font-size: 16px;
+  }
+
+  .repick {
+    padding: 6px 9px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .repick,
+  .swap {
+    transition: none;
+  }
+}

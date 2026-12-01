@@ -42,15 +42,25 @@ import {
   lockedFeatureMessage,
 } from '@/components/pricing/plan-limit-dialog';
 import { familyEdgeTypes } from '@/components/tree/family-link-edge';
-import { KinshipDialog } from '@/components/tree/kinship-dialog';
+import {
+  KinshipDialog,
+  KinshipPickBanner,
+  type KinshipSlot,
+} from '@/components/tree/kinship-dialog';
 import { PersonDetailsDialog } from '@/components/tree/person-details-dialog';
-import { HighlightedPersonContext, PersonNode } from '@/components/tree/person-node';
+import {
+  HighlightedPersonContext,
+  KinshipPickContext,
+  PersonNode,
+  type KinshipPicks,
+} from '@/components/tree/person-node';
 import { PersonSearch } from '@/components/tree/person-search';
 import { PosterFrame } from '@/components/tree/poster-nodes';
 import { Presence } from '@/components/ui/presence';
 import { useIsPortrait, useRotatedPanZoom } from '@/components/tree/rotated-pan-zoom';
 import { useViewportLayer } from '@/components/tree/viewport-layer';
 import { buildKinshipGraph } from '@/lib/kinship';
+import { displayPersonName } from '@/lib/person-name';
 import type { PersonSearchEntry } from '@/lib/person-search';
 import { FLOW_ARIA_LABELS } from '@/lib/flow-aria-labels';
 import { toPosterElements } from '@/lib/tree-layout';
@@ -73,6 +83,29 @@ const MAX_ZOOM = 2;
 
 type Rect = { x: number; y: number; width: number; height: number };
 type LandscapeMode = 'off' | 'on' | 'leaving';
+
+/** "Tính xưng hô": the two people are picked by tapping their cards on the tree. */
+type KinshipPick = {
+  fromId: string | null;
+  toId: string | null;
+  /** The slot the next tap fills; null once both are chosen and the result is showing. */
+  picking: KinshipSlot | null;
+  /** The last tap hit the person already in the other slot. */
+  sameTapped: boolean;
+};
+
+const START_KINSHIP: KinshipPick = { fromId: null, toId: null, picking: 'from', sameTapped: false };
+
+/** Puts the tapped person in the slot being picked; the result opens once both are filled. */
+function pickKinshipPerson(current: KinshipPick, personId: string): KinshipPick {
+  const slot = current.picking;
+  if (!slot) return current;
+  const other = slot === 'from' ? current.toId : current.fromId;
+  if (personId === other) return { ...current, sameTapped: true };
+  const fromId = slot === 'from' ? personId : current.fromId;
+  const toId = slot === 'to' ? personId : current.toId;
+  return { fromId, toId, picking: !fromId ? 'from' : !toId ? 'to' : null, sameTapped: false };
+}
 
 function viewportForPoster(poster: Rect, width: number, height: number): Viewport {
   return getViewportForBounds(poster, width, height, MIN_ZOOM, MAX_ZOOM, 0.01);
@@ -263,8 +296,29 @@ function FamilyTreeView({ tree, family, familySlug, showToolbar = true }: Family
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [highlightedId, setHighlightedId] = useState<string | null>(null);
   const closeDetails = useCallback(() => setSelectedId(null), []);
-  const [kinshipFromId, setKinshipFromId] = useState<string | null | undefined>(undefined);
-  const closeKinship = useCallback(() => setKinshipFromId(undefined), []);
+  const [kinship, setKinship] = useState<KinshipPick | null>(null);
+  const kinshipPicking = kinship?.picking ?? null;
+  const closeKinship = useCallback(() => setKinship(null), []);
+  // Cancelling a re-pick goes back to the result; cancelling the first picks leaves the mode.
+  const cancelKinshipPick = useCallback(
+    () =>
+      setKinship((current) =>
+        current?.fromId && current.toId ? { ...current, picking: null, sameTapped: false } : null,
+      ),
+    [],
+  );
+  const repickKinship = useCallback(
+    (slot: KinshipSlot) =>
+      setKinship((current) => current && { ...current, picking: slot, sameTapped: false }),
+    [],
+  );
+  const swapKinship = useCallback(
+    () =>
+      setKinship(
+        (current) => current && { ...current, fromId: current.toId, toId: current.fromId },
+      ),
+    [],
+  );
   const printLocked = family.lockedFeatures?.includes('printBook') ?? false;
   const [lockedMessage, setLockedMessage] = useState<string | null>(null);
   const closeLocked = useCallback(() => setLockedMessage(null), []);
@@ -274,7 +328,7 @@ function FamilyTreeView({ tree, family, familySlug, showToolbar = true }: Family
   );
   const openKinshipFrom = useCallback((personId: string) => {
     setSelectedId(null);
-    setKinshipFromId(personId);
+    setKinship({ fromId: personId, toId: null, picking: 'to', sameTapped: false });
   }, []);
   const kinshipGraph = useMemo(
     () => buildKinshipGraph(tree.people, tree.relationships),
@@ -310,6 +364,31 @@ function FamilyTreeView({ tree, family, familySlug, showToolbar = true }: Family
   const selectedPerson = selectedId
     ? tree.people.find((person) => person.id === selectedId)
     : undefined;
+  const entriesById = useMemo(
+    () => new Map(searchEntries.map((entry) => [entry.person.id, entry])),
+    [searchEntries],
+  );
+  const kinshipFrom = kinship?.fromId ? entriesById.get(kinship.fromId) : undefined;
+  const kinshipTo = kinship?.toId ? entriesById.get(kinship.toId) : undefined;
+  const kinshipPicks = useMemo<KinshipPicks | null>(() => {
+    if (!kinship) return null;
+    const order = new Map<string, 1 | 2>();
+    if (kinship.fromId) order.set(kinship.fromId, 1);
+    if (kinship.toId) order.set(kinship.toId, 2);
+    return { picking: kinship.picking !== null, order };
+  }, [kinship]);
+  const kinshipOther =
+    kinshipPicking === 'from' ? kinshipTo : kinshipPicking === 'to' ? kinshipFrom : undefined;
+
+  // Escape leaves the picking, as it closes the dialogs.
+  useEffect(() => {
+    if (!kinshipPicking) return;
+    const onKey = (event: KeyboardEvent): void => {
+      if (event.key === 'Escape') cancelKinshipPick();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [cancelKinshipPick, kinshipPicking]);
 
   const poster = useMemo<Rect | null>(() => {
     const frame = nodes.find((node) => node.type === 'posterFrame');
@@ -390,8 +469,12 @@ function FamilyTreeView({ tree, family, familySlug, showToolbar = true }: Family
           <PersonSearch entries={searchEntries} onSelect={focusPerson} onClear={clearFocus} />
           <button
             type="button"
-            onClick={() => setKinshipFromId(null)}
-            className={toolbarButtonClass}
+            onClick={() => setKinship(kinshipPicking ? null : START_KINSHIP)}
+            aria-pressed={kinshipPicking !== null}
+            className={cn(
+              toolbarButtonClass,
+              kinshipPicking && 'bg-white/25 ring-white/70 sm:bg-gold-100 sm:ring-brand-700',
+            )}
           >
             <UsersRound className="size-4" aria-hidden="true" />
             Xưng hô
@@ -463,31 +546,46 @@ function FamilyTreeView({ tree, family, familySlug, showToolbar = true }: Family
           {...rotatedGestures}
         >
           <HighlightedPersonContext.Provider value={highlightedId}>
-            <ReactFlow
-              nodes={nodes}
-              edges={edges}
-              nodeTypes={nodeTypes}
-              edgeTypes={familyEdgeTypes}
-              minZoom={MIN_ZOOM}
-              maxZoom={MAX_ZOOM}
-              translateExtent={translateExtent}
-              panOnDrag={!turned}
-              zoomOnPinch={!turned}
-              zoomOnDoubleClick={!turned}
-              onMoveStart={viewportLayer.onMoveStart}
-              onMoveEnd={viewportLayer.onMoveEnd}
-              onNodeClick={(_, node) => {
-                if (node.type === 'person') setSelectedId(node.id);
-              }}
-              nodesDraggable={false}
-              nodesConnectable={false}
-              elementsSelectable={false}
-              proOptions={{ hideAttribution: true }}
-              ariaLabelConfig={FLOW_ARIA_LABELS}
-              style={{ background: 'var(--color-paper)' }}
-            ></ReactFlow>
+            <KinshipPickContext.Provider value={kinshipPicks}>
+              <ReactFlow
+                nodes={nodes}
+                edges={edges}
+                nodeTypes={nodeTypes}
+                edgeTypes={familyEdgeTypes}
+                minZoom={MIN_ZOOM}
+                maxZoom={MAX_ZOOM}
+                translateExtent={translateExtent}
+                panOnDrag={!turned}
+                zoomOnPinch={!turned}
+                zoomOnDoubleClick={!turned}
+                onMoveStart={viewportLayer.onMoveStart}
+                onMoveEnd={viewportLayer.onMoveEnd}
+                onNodeClick={(_, node) => {
+                  if (node.type !== 'person') return;
+                  if (kinshipPicking) {
+                    setKinship((current) => current && pickKinshipPerson(current, node.id));
+                  } else {
+                    setSelectedId(node.id);
+                  }
+                }}
+                nodesDraggable={false}
+                nodesConnectable={false}
+                elementsSelectable={false}
+                proOptions={{ hideAttribution: true }}
+                ariaLabelConfig={FLOW_ARIA_LABELS}
+                style={{ background: 'var(--color-paper)' }}
+              ></ReactFlow>
+            </KinshipPickContext.Provider>
           </HighlightedPersonContext.Provider>
         </div>
+        {kinshipPicking ? (
+          <KinshipPickBanner
+            slot={kinshipPicking}
+            otherName={kinshipOther ? displayPersonName(kinshipOther.person.name) : null}
+            sameTapped={kinship?.sameTapped ?? false}
+            onCancel={cancelKinshipPick}
+          />
+        ) : null}
         {landscape ? (
           <button
             type="button"
@@ -508,6 +606,17 @@ function FamilyTreeView({ tree, family, familySlug, showToolbar = true }: Family
             <RotateCw className="size-5" aria-hidden="true" />
           </button>
         )}
+        {/* Without the toolbar (the sample tree), "Tính xưng hô" floats on the tree itself. */}
+        {!showToolbar && !kinshipPicking ? (
+          <button
+            type="button"
+            onClick={() => setKinship(START_KINSHIP)}
+            className="absolute left-3 top-3 z-10 inline-flex h-11 items-center gap-2 rounded-full bg-brand-700 px-4 text-sm font-semibold text-white shadow-lg ring-2 ring-gold-300/80 transition hover:bg-brand-800 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-gold-300"
+          >
+            <UsersRound className="size-4" aria-hidden="true" />
+            Tính xưng hô
+          </button>
+        ) : null}
         <Presence>
           {selectedPerson ? (
             <PersonDetailsDialog
@@ -524,11 +633,13 @@ function FamilyTreeView({ tree, family, familySlug, showToolbar = true }: Family
           ) : null}
         </Presence>
         <Presence>
-          {kinshipFromId !== undefined ? (
+          {kinship && !kinshipPicking && kinshipFrom && kinshipTo ? (
             <KinshipDialog
-              entries={searchEntries}
               graph={kinshipGraph}
-              initialFromId={kinshipFromId}
+              from={kinshipFrom}
+              to={kinshipTo}
+              onRepick={repickKinship}
+              onSwap={swapKinship}
               onClose={closeKinship}
             />
           ) : null}
